@@ -1,7 +1,8 @@
 //! Antigravity CLI 的官方账号：在 CC Switch 里加号、切号。
 //!
-//! agy 只有一份全局登录，存在系统钥匙串里（见 `keychain`）。CC Switch 自己存每个账号的整份
-//! 登录数据（`agy_accounts.json`，0600，不随云同步），切换就是把目标账号那份写进钥匙串，
+//! agy 只有一份全局登录，存在系统钥匙串里（见 `keychain`），Antigravity 桌面版也用这一份
+//! （见 `desktop`）。CC Switch 自己存每个账号的整份登录数据（`agy_accounts.json`，0600，
+//! 不随云同步），切换就是把目标账号那份写进钥匙串，
 //! agy 下次启动就是这个号。账号按 id_token 的 `sub` 区分（邮箱可能相同前缀，名字可改）；
 //! agy 1.5 起钥匙串里没有 id_token，按 refresh token / 邮箱对回已收录的号（见 `read_live`）。
 //!
@@ -17,6 +18,7 @@
 //! - 额度只问 agy 自己的 `/usage`，所以只查得到 agy 当前登着的号；查到的按账号记下
 //!   （`last_quota`），切走的号显示切走前最后一次查到的。
 
+pub mod desktop;
 pub mod identity;
 pub mod keychain;
 
@@ -701,27 +703,37 @@ fn account_not_found(account_id: &str) -> AppError {
     AppError::Message(format!("找不到这个 Antigravity 账号: {account_id}"))
 }
 
-/// agy 有没有在跑。在跑的 agy 会继续用切换前的账号，续期时还可能把旧登录写回钥匙串。
+/// agy 或 Antigravity 桌面版有没有在跑（两者共用钥匙串里的登录，见 [`desktop`]）。在跑的
+/// 会继续用切换前的账号，续期时还可能把旧登录写回钥匙串。
 pub fn agy_running() -> bool {
     #[cfg(unix)]
     {
-        let Ok(output) = std::process::Command::new("ps")
-            .args(["-axo", "comm="])
-            .stdin(std::process::Stdio::null())
-            .output()
-        else {
-            return false;
-        };
-        String::from_utf8_lossy(&output.stdout).lines().any(|line| {
+        let cli = ps_lines().iter().any(|line| {
             std::path::Path::new(line.trim())
                 .file_name()
                 .is_some_and(|name| name == "agy")
-        })
+        });
+        cli || desktop::running()
     }
     #[cfg(not(unix))]
     {
         false
     }
+}
+
+#[cfg(unix)]
+fn ps_lines() -> Vec<String> {
+    let Ok(output) = std::process::Command::new("ps")
+        .args(["-axo", "comm="])
+        .stdin(std::process::Stdio::null())
+        .output()
+    else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(str::to_string)
+        .collect()
 }
 
 #[cfg(test)]

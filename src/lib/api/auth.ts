@@ -142,6 +142,24 @@ export async function agyAccountIsRunning(): Promise<boolean> {
   return invoke<boolean>("agy_account_is_running");
 }
 
+/** Antigravity 桌面版（和 agy 共用登录）装没装、在不在跑；只有 macOS 会是 `installed`。 */
+export interface AgyDesktopStatus {
+  installed: boolean;
+  running: boolean;
+}
+
+export async function agyDesktopStatus(): Promise<AgyDesktopStatus> {
+  return invoke<AgyDesktopStatus>("agy_desktop_status");
+}
+
+/**
+ * 用 Antigravity 官方卡打开桌面版：卡上绑了号先切过去（桌面版开着时后端拒绝切号），再打开。
+ * 返回这次有没有切号。
+ */
+export async function openAgyDesktop(providerId: string): Promise<boolean> {
+  return invoke<boolean>("open_agy_desktop", { providerId });
+}
+
 /** 「添加账号」等待中再开一个跑 `agy` 的终端（不重置这次登录）。 */
 export async function agyAccountOpenLoginTerminal(): Promise<void> {
   return invoke("agy_account_open_login_terminal");

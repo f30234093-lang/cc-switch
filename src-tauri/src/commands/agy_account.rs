@@ -33,6 +33,48 @@ pub async fn agy_account_is_running() -> Result<bool, String> {
         .map_err(|error| error.to_string())
 }
 
+/// Antigravity 桌面版装没装、在不在跑。不支持的平台两项都是 `false`，卡片上不出「打开桌面版」。
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct AgyDesktopStatus {
+    pub installed: bool,
+    pub running: bool,
+}
+
+#[tauri::command]
+pub async fn agy_desktop_status() -> Result<AgyDesktopStatus, String> {
+    use crate::services::agy_account::desktop;
+    tokio::task::spawn_blocking(|| {
+        let installed = desktop::app_path().is_some();
+        AgyDesktopStatus {
+            installed,
+            running: installed && desktop::running(),
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
+/// 用 Antigravity 官方卡打开桌面版：绑了号先切过去（桌面版开着时要求先退出），再打开。
+/// 返回这次有没有切号。
+#[tauri::command(rename_all = "camelCase")]
+pub async fn open_agy_desktop(
+    state: tauri::State<'_, crate::store::AppState>,
+    agy_accounts: tauri::State<'_, AgyAccountState>,
+    provider_id: String,
+) -> Result<bool, String> {
+    use crate::app_config::AppType;
+    use crate::services::ProviderService;
+
+    let provider = ProviderService::list(state.inner(), AppType::Agy)
+        .map_err(|error| error.to_string())?
+        .get(&provider_id)
+        .cloned()
+        .ok_or_else(|| format!("提供商 {provider_id} 不存在"))?;
+    crate::services::provider::agy_direct::open_desktop(&agy_accounts.0, &provider)
+        .await
+        .map_err(String::from)
+}
+
 /// 授权中心逐个账号、以及绑了账号的官方卡显示的剩余额度。agy 正登着这个号时问 agy 的
 /// `/usage`；别的号返回切走前最后一次查到的（没查到过时为「没有凭据」，界面不显示）。
 #[tauri::command(rename_all = "camelCase")]

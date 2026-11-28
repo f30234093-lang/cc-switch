@@ -185,6 +185,11 @@
     "openTerminalIsolated": "以此供應商開啟終端機（環境隔離）",
     "openTerminalNeedsRoute": "這張卡只能經路由使用：終端機會直連卡上的位址，拿不到路由提供的憑證和格式轉換。請開啟路由後，在終端機裡直接執行用戶端",
     "openTerminalWithProvider": "使用此供應商開啟終端機",
+    "openAgyDesktop": "開啟 Antigravity 桌面版",
+    "agyDesktop": {
+      "switched": "已切換到「{{name}}」綁定的帳號，並開啟了 Antigravity 桌面版。",
+      "openFailed": "無法開啟 Antigravity 桌面版"
+    },
     "terminalOpened": "終端機已開啟",
     "terminalOpenFailed": "開啟終端機失敗",
     "openTerminalDialog": {
@@ -207,7 +212,7 @@
       "agyBindingMissing": "這張卡片綁定的 Antigravity 帳號不在本機。你可以在授權中心新增該帳號，或本次使用 agy 目前的登入帳號。",
       "agyUseCurrentLogin": "本次使用 agy 目前的登入帳號",
       "agySwitchBody": "開啟前把 agy 的登入切換到 {{account}}，之後新開的 agy 都用這個帳號。",
-      "agySwitchRunning": "偵測到 agy 正在執行：已開啟的 agy 仍使用原帳號，還可能把原帳號寫回去，最好先結束它們。",
+      "agySwitchRunning": "偵測到 agy 或 Antigravity 桌面版正在執行：已開啟的仍使用原帳號，還可能把原帳號寫回去，最好先結束它們。",
       "isolationBodyCopilot": "這個終端機裡的 copilot 以 --model 選中「{{name}}」的第一個模型，只對這次工作階段生效；位址和 Key 讀自 Copilot 的 providers.json，在別的終端機裡也能用 /model 選到它。"
     },
     "name": "名稱",
@@ -5282,7 +5287,7 @@
       "empty": "還沒有 Antigravity 帳號。agy 裡已登入的帳號會自動出現在這裡，也可以點「新增帳號」在 agy 裡登入。",
       "removeNote": "不會讓 agy 登出：agy 目前登入的帳號刪除後仍然可用。",
       "switched": "已切換，新開的 agy 會使用這個帳號。",
-      "switchedWhileRunning": "已切換。偵測到 agy 正在執行：已開啟的 agy 仍使用原帳號，還可能把原帳號寫回去，請結束後重新開啟。",
+      "switchedWhileRunning": "已切換。偵測到 agy 或 Antigravity 桌面版正在執行：已開啟的仍使用原帳號，還可能把原帳號寫回去，請結束後重新開啟。",
       "pendingNote": "已在終端機開啟 agy。未登入時依提示登入；已登入時先輸入 /logout，再輸入 /login 登入要新增的帳號。完成後這裡會自動收錄。",
       "reopenTerminal": "重新開啟終端機",
       "quotaNotCurrent": "切換到這個帳號後才能查詢額度"

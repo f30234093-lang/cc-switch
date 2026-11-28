@@ -1217,4 +1217,27 @@ describe("buildLaunchSections", () => {
     );
     expect(section.items[1].presentation.chips).toEqual([]);
   });
+
+  it("adds Open Desktop App only to official cards when the desktop app is installed", () => {
+    const openTerminal = vi.fn();
+    const openDesktop = vi.fn();
+    const [section] = buildLaunchSections({
+      app: "agy",
+      t,
+      providers: [official, relay],
+      openTerminal,
+      openDesktop,
+    });
+    const [officialItem, relayItem] = section.items;
+    expect(
+      officialItem.presentation.buttons.map((button) => button.key),
+    ).toEqual(["openTerminal", "openDesktop"]);
+    // 第三方 Key 卡只能经 CC Switch 打开的终端用 Key，桌面版用不了
+    expect(relayItem.presentation.buttons.map((button) => button.key)).toEqual([
+      "openTerminal",
+    ]);
+    officialItem.presentation.buttons[1].onClick();
+    expect(openDesktop).toHaveBeenCalledWith(official);
+    expect(openTerminal).not.toHaveBeenCalled();
+  });
 });

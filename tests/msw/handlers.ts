@@ -637,6 +637,10 @@ export const handlers = [
       error: null,
     }),
   ),
+  http.post(`${TAURI_ENDPOINT}/agy_desktop_status`, () =>
+    success({ installed: false, running: false }),
+  ),
+  http.post(`${TAURI_ENDPOINT}/open_agy_desktop`, () => success(false)),
   http.post(`${TAURI_ENDPOINT}/workbuddy_account_live_state`, () =>
     success({
       running: false,

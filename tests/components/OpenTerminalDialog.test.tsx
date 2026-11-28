@@ -104,7 +104,9 @@ describe("OpenTerminalDialog", () => {
     expect(
       await screen.findByText(/打开前把 agy 的登录切换到 b@example.com/),
     ).toBeInTheDocument();
-    expect(await screen.findByText(/检测到 agy 正在运行/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/检测到 agy 或 Antigravity 桌面版正在运行/),
+    ).toBeInTheDocument();
     expect(
       screen.queryByRole("checkbox", {
         name: "provider.openTerminalDialog.agyUseCurrentLogin",

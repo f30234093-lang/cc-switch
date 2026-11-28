@@ -90,6 +90,57 @@ pub(crate) async fn switch_to_bound_account(
     accounts.switch_to(&account_id).await
 }
 
+/// 用官方卡打开 Antigravity 桌面版：卡上绑了号就先把共用的登录切过去，再打开桌面版。
+/// 需要切号而桌面版开着时不切也不打开，让用户先退出它（开着的桌面版还用原来的号，续期时还会
+/// 把原来的号写回去）。卡上的模型只对终端里的 agy 有效，桌面版用它自己的模型选择。
+/// 返回这次有没有切号。
+pub(crate) async fn open_desktop(
+    accounts: &AgyAccountManager,
+    provider: &Provider,
+) -> Result<bool, AppError> {
+    use crate::services::agy_account::desktop;
+
+    if !desktop::supported() {
+        return Err(desktop::unsupported_error());
+    }
+    if !is_official(provider) {
+        return Err(AppError::localized(
+            "agy.desktop.key_card",
+            "Antigravity 桌面版只能用官方登录，第三方 Key 卡请用「打开终端」",
+            "The Antigravity desktop app only uses the official sign-in. Use Open Terminal for API key cards.",
+        ));
+    }
+    let app = tauri::async_runtime::spawn_blocking(desktop::app_path)
+        .await
+        .map_err(|error| AppError::Message(error.to_string()))?
+        .ok_or_else(desktop::not_installed_error)?;
+
+    let mut switched = false;
+    if let Some(account_id) = bound_account_id(provider).filter(|_| keychain::supported()) {
+        // 绑的号不在这台电脑上时交给 switch_to_bound_account 报「账号不在授权中心」
+        let known = accounts
+            .list()
+            .await
+            .iter()
+            .any(|account| account.id == account_id);
+        let current = accounts.current_account_id().await;
+        if known && current.as_deref() != Some(account_id.as_str()) {
+            let running = tauri::async_runtime::spawn_blocking(desktop::running)
+                .await
+                .unwrap_or(true);
+            if running {
+                return Err(desktop::running_error());
+            }
+            switched = true;
+        }
+    }
+    switch_to_bound_account(accounts, provider).await?;
+    tauri::async_runtime::spawn_blocking(move || desktop::launch(&app))
+        .await
+        .map_err(|error| AppError::Message(error.to_string()))??;
+    Ok(switched)
+}
+
 fn live_settings(provider: &Provider) -> Result<Value, AppError> {
     crate::gemini_config::validate_gemini_settings(&provider.settings_config)?;
     let mut settings = provider.settings_config.clone();

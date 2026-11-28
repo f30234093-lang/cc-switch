@@ -1,6 +1,7 @@
 import type * as React from "react";
 import { useTranslation } from "react-i18next";
 import {
+  AppWindow,
   ArrowDown,
   ArrowUp,
   ChevronRight,
@@ -62,6 +63,7 @@ const BUTTON_ICON: Record<string, LucideIcon> = {
   enable: Power,
   disable: PowerOff,
   openTerminal: SquareTerminal,
+  openDesktop: AppWindow,
 };
 
 interface ProviderCardActionsProps {

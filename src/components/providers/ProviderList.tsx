@@ -58,6 +58,7 @@ import { isOfficialAccount } from "@/utils/providerCapabilities";
 import { isHermesReadOnlyProvider } from "@/config/hermesProviderMeta";
 import { isWorkBuddyOfficial } from "@/components/providers/workbuddyOfficial";
 import { useWorkBuddyOfficial } from "@/components/providers/useWorkBuddyOfficial";
+import { useAgyDesktop } from "@/components/providers/useAgyDesktop";
 import {
   DshAccountCard,
   accountName as dshAccountName,
@@ -193,6 +194,8 @@ export function ProviderList({
     Object.values(providers).some((provider) => isWorkBuddyOfficial(provider));
   const { state: workbuddyOfficial, switchTo: switchWorkBuddyAccount } =
     useWorkBuddyOfficial(hasWorkBuddyOfficial);
+  // Antigravity 官方卡的「打开桌面版」：装了桌面版才有
+  const { open: openAgyDesktop } = useAgyDesktop(appId === "agy");
   // CodeBuddy 官方登录卡：绑定的账号是不是 CodeBuddy 现在登着的号（决定「已添加 / 可添加」）、卡片上的「添加」
   const hasCodebuddyOfficial =
     appId === "codebuddy" &&
@@ -407,6 +410,7 @@ export function ProviderList({
         t,
         providers: filteredProviders,
         openTerminal: (provider) => onOpenTerminal?.(provider),
+        openDesktop: openAgyDesktop,
       });
     }
     const defaultPrimary =
@@ -483,6 +487,7 @@ export function ProviderList({
     filteredProviders,
     onSwitch,
     onOpenTerminal,
+    openAgyDesktop,
     openclawDefaultModel?.primary,
     opencodeDefaultModel,
     isInConfig,
