@@ -12,7 +12,8 @@ export const AGY_DESKTOP_STATUS_KEY = ["agy-desktop", "status"] as const;
 /**
  * Antigravity 官方卡的「打开桌面版」。桌面版（Antigravity.app）和 agy 共用钥匙串里的登录：
  * 卡上绑了号就先切过去再打开；需要切号而桌面版开着时后端会拒绝，提示用户先退出它。
- * 只有装了桌面版（目前只认 macOS）才返回 `open`，卡片上才有这个按钮。
+ * 只有找到了桌面版（macOS / Windows / Linux，后端 `desktop::app_path`）才返回 `open`，
+ * 卡片上才有这个按钮。
  */
 export function useAgyDesktop(enabled: boolean) {
   const { t } = useTranslation();

@@ -707,18 +707,14 @@ fn account_not_found(account_id: &str) -> AppError {
 /// 会继续用切换前的账号，续期时还可能把旧登录写回钥匙串。
 pub fn agy_running() -> bool {
     #[cfg(unix)]
-    {
-        let cli = ps_lines().iter().any(|line| {
-            std::path::Path::new(line.trim())
-                .file_name()
-                .is_some_and(|name| name == "agy")
-        });
-        cli || desktop::running()
-    }
+    let cli = ps_lines().iter().any(|line| {
+        std::path::Path::new(line.trim())
+            .file_name()
+            .is_some_and(|name| name == "agy")
+    });
     #[cfg(not(unix))]
-    {
-        false
-    }
+    let cli = false;
+    cli || desktop::running()
 }
 
 #[cfg(unix)]

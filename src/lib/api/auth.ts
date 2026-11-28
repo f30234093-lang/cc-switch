@@ -142,7 +142,10 @@ export async function agyAccountIsRunning(): Promise<boolean> {
   return invoke<boolean>("agy_account_is_running");
 }
 
-/** Antigravity 桌面版（和 agy 共用登录）装没装、在不在跑；只有 macOS 会是 `installed`。 */
+/**
+ * Antigravity 桌面版（和 agy 共用登录）装没装、在不在跑。macOS、Windows、Linux 都查；
+ * Flatpak 版 CC Switch 看不到桌面版，`installed` 恒为 false。
+ */
 export interface AgyDesktopStatus {
   installed: boolean;
   running: boolean;
