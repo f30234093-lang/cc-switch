@@ -90,32 +90,121 @@ pub(crate) async fn switch_to_bound_account(
     accounts.switch_to(&account_id).await
 }
 
-/// 用官方卡打开 Antigravity 桌面版：卡上绑了号就先把共用的登录切过去，再打开桌面版。
-/// 需要切号而桌面版开着时不切也不打开，让用户先退出它（开着的桌面版还用原来的号，续期时还会
-/// 把原来的号写回去）。卡上的模型只对终端里的 agy 有效，桌面版用它自己的模型选择。
-/// 返回这次有没有切号。
+/// 「打开桌面版」实际做了什么，界面据此提示。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DesktopOpen {
+    /// 官方登录，没切号（开着时只是切到前台）
+    Opened,
+    /// 官方登录，先把共用的登录切到卡上绑定的账号
+    Switched,
+    /// 用这张卡的 Key 和地址启动
+    Gateway,
+    /// 这张卡的 Key 模式已经开着，只是切到前台
+    Focused,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum DesktopPlan {
+    Launch,
+    Focus,
+}
+
+/// 要先让用户退出桌面版的几种情况。
+#[derive(Debug, PartialEq, Eq)]
+enum DesktopBlock {
+    /// 官方卡要切号，桌面版开着（还用原来的号）
+    AccountSwitch,
+    /// Key 卡，桌面版已经用别的方式开着
+    UseKey,
+    /// 官方卡，桌面版正用某张 Key 卡开着
+    UseLogin,
+}
+
+/// 桌面版只能开一个，用哪种方式（官方登录 / 哪张 Key 卡）在启动时定下，开着时再启动只会切到
+/// 前台。`key_card` 是要用 Key 打开的卡；`gateway_running` 是 CC Switch 用 Key 启动、还开着的
+/// 那张卡（见 `desktop::gateway_provider`）；`desktop_running` 是桌面版有没有在跑。
+fn plan_desktop(
+    key_card: Option<&str>,
+    gateway_running: Option<&str>,
+    desktop_running: bool,
+    needs_switch: bool,
+) -> Result<DesktopPlan, DesktopBlock> {
+    match key_card {
+        Some(card) if gateway_running == Some(card) => Ok(DesktopPlan::Focus),
+        Some(_) if desktop_running || gateway_running.is_some() => Err(DesktopBlock::UseKey),
+        Some(_) => Ok(DesktopPlan::Launch),
+        None if gateway_running.is_some() => Err(DesktopBlock::UseLogin),
+        None if needs_switch && desktop_running => Err(DesktopBlock::AccountSwitch),
+        None => Ok(DesktopPlan::Launch),
+    }
+}
+
+/// 用这张卡打开 Antigravity 桌面版。
+///
+/// - 带 Key 的卡：用桌面版自带的 LLM 网关变量启动（`desktop::gateway_env`），不要 Google 登录，
+///   模型和对话都走卡上的地址；Key 只交给这一个桌面版进程，不写进任何文件。
+/// - 官方登录卡：卡上绑了号就先把共用的登录切过去，再打开。需要切号而桌面版开着时不切也不打开
+///   （开着的桌面版还用原来的号，续期时还会把原来的号写回去）。
+///
+/// 卡上的模型只对终端里的 agy 有效，桌面版的模型在它自己的界面里选。
 pub(crate) async fn open_desktop(
     accounts: &AgyAccountManager,
     provider: &Provider,
-) -> Result<bool, AppError> {
+) -> Result<DesktopOpen, AppError> {
     use crate::services::agy_account::desktop;
 
     if !desktop::supported() {
         return Err(desktop::unsupported_error());
     }
-    if !is_official(provider) {
-        return Err(AppError::localized(
-            "agy.desktop.key_card",
-            "Antigravity 桌面版只能用官方登录，第三方 Key 卡请用「打开终端」",
-            "The Antigravity desktop app only uses the official sign-in. Use Open Terminal for API key cards.",
-        ));
-    }
+    let settings = live_settings(provider)?;
+    let env_value = |key: &str| {
+        settings
+            .pointer(&format!("/env/{key}"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+    };
+    let api_key = env_value("GEMINI_API_KEY");
+    let base_url = env_value("GOOGLE_GEMINI_BASE_URL");
+
     let app = tauri::async_runtime::spawn_blocking(desktop::app_path)
         .await
         .map_err(|error| AppError::Message(error.to_string()))?
         .ok_or_else(desktop::not_installed_error)?;
+    let desktop_running = tauri::async_runtime::spawn_blocking(desktop::running)
+        .await
+        .unwrap_or(true);
+    let gateway_running = desktop::gateway_provider();
+    let blocked = |block| match block {
+        DesktopBlock::AccountSwitch => desktop::running_error(),
+        DesktopBlock::UseKey => desktop::quit_to_use_key_error(&provider.name),
+        DesktopBlock::UseLogin => desktop::quit_to_use_login_error(),
+    };
 
-    let mut switched = false;
+    if let Some(api_key) = api_key {
+        let plan = plan_desktop(
+            Some(&provider.id),
+            gateway_running.as_deref(),
+            desktop_running,
+            false,
+        )
+        .map_err(blocked)?;
+        let provider_id = provider.id.clone();
+        let opened = tauri::async_runtime::spawn_blocking(move || match plan {
+            DesktopPlan::Focus => desktop::launch(&app).map(|_| DesktopOpen::Focused),
+            DesktopPlan::Launch => {
+                let env = desktop::gateway_env(&api_key, base_url.as_deref());
+                desktop::launch_gateway(&app, &provider_id, &env).map(|_| DesktopOpen::Gateway)
+            }
+        })
+        .await
+        .map_err(|error| AppError::Message(error.to_string()))??;
+        return Ok(opened);
+    }
+
+    let mut needs_switch = false;
     if let Some(account_id) = bound_account_id(provider).filter(|_| keychain::supported()) {
         // 绑的号不在这台电脑上时交给 switch_to_bound_account 报「账号不在授权中心」
         let known = accounts
@@ -124,21 +213,24 @@ pub(crate) async fn open_desktop(
             .iter()
             .any(|account| account.id == account_id);
         let current = accounts.current_account_id().await;
-        if known && current.as_deref() != Some(account_id.as_str()) {
-            let running = tauri::async_runtime::spawn_blocking(desktop::running)
-                .await
-                .unwrap_or(true);
-            if running {
-                return Err(desktop::running_error());
-            }
-            switched = true;
-        }
+        needs_switch = known && current.as_deref() != Some(account_id.as_str());
     }
+    plan_desktop(
+        None,
+        gateway_running.as_deref(),
+        desktop_running,
+        needs_switch,
+    )
+    .map_err(blocked)?;
     switch_to_bound_account(accounts, provider).await?;
     tauri::async_runtime::spawn_blocking(move || desktop::launch(&app))
         .await
         .map_err(|error| AppError::Message(error.to_string()))??;
-    Ok(switched)
+    Ok(if needs_switch {
+        DesktopOpen::Switched
+    } else {
+        DesktopOpen::Opened
+    })
 }
 
 fn live_settings(provider: &Provider) -> Result<Value, AppError> {
@@ -289,6 +381,53 @@ mod tests {
         let mut row = provider("Relay");
         row.settings_config["env"]["GEMINI_API_KEY"] = json!(123);
         assert!(live_settings(&row).is_err());
+    }
+
+    #[test]
+    fn desktop_key_cards_launch_only_when_the_desktop_is_closed() {
+        // 关着：用 Key 启动
+        assert_eq!(
+            plan_desktop(Some("relay"), None, false, false),
+            Ok(DesktopPlan::Launch)
+        );
+        // 这张卡已经开着：切到前台
+        assert_eq!(
+            plan_desktop(Some("relay"), Some("relay"), true, false),
+            Ok(DesktopPlan::Focus)
+        );
+        // 官方登录开着、别的卡开着、或 CC Switch 不知道是怎么开的：先退出
+        for (gateway, running) in [(None, true), (Some("other"), true), (Some("other"), false)] {
+            assert_eq!(
+                plan_desktop(Some("relay"), gateway, running, false),
+                Err(DesktopBlock::UseKey),
+                "{gateway:?} {running}"
+            );
+        }
+    }
+
+    #[test]
+    fn desktop_login_cards_wait_for_key_mode_and_account_switches() {
+        assert_eq!(
+            plan_desktop(None, None, false, false),
+            Ok(DesktopPlan::Launch)
+        );
+        // 开着、不用切号：打开就是切到前台
+        assert_eq!(
+            plan_desktop(None, None, true, false),
+            Ok(DesktopPlan::Launch)
+        );
+        assert_eq!(
+            plan_desktop(None, None, false, true),
+            Ok(DesktopPlan::Launch)
+        );
+        assert_eq!(
+            plan_desktop(None, None, true, true),
+            Err(DesktopBlock::AccountSwitch)
+        );
+        assert_eq!(
+            plan_desktop(None, Some("relay"), true, false),
+            Err(DesktopBlock::UseLogin)
+        );
     }
 
     #[test]

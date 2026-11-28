@@ -25,6 +25,17 @@ const official: Provider = {
   category: "official",
 };
 
+const relay: Provider = {
+  id: "aistudio2api",
+  name: "AIStudio2API",
+  settingsConfig: {
+    env: {
+      GEMINI_API_KEY: "fixture",
+      GOOGLE_GEMINI_BASE_URL: "http://127.0.0.1:2048",
+    },
+  },
+};
+
 function renderDesktop(enabled: boolean, installed: boolean) {
   server.use(
     http.post(`${TAURI_ENDPOINT}/agy_desktop_status`, () =>
@@ -77,7 +88,7 @@ describe("useAgyDesktop", () => {
     server.use(
       http.post(`${TAURI_ENDPOINT}/open_agy_desktop`, async ({ request }) => {
         opened(await request.json());
-        return HttpResponse.json(true);
+        return HttpResponse.json("switched");
       }),
     );
     const { result, client } = renderDesktop(true, true);
@@ -91,27 +102,47 @@ describe("useAgyDesktop", () => {
 
     expect(opened).toHaveBeenCalledWith({ providerId: "agy-official" });
     expect(toastSuccess).toHaveBeenCalledTimes(1);
+    expect(toastSuccess.mock.calls[0][0]).toBe("provider.agyDesktop.switched");
     expect(toastError).not.toHaveBeenCalled();
     // 切了号：授权中心的 Antigravity 列表要重读
     expect(client.getQueryState(statusKey)?.isInvalidated).toBe(true);
     client.clear();
   });
 
-  it("stays quiet when nothing was switched", async () => {
+  it("says when a key card started the app through its endpoint", async () => {
     server.use(
       http.post(`${TAURI_ENDPOINT}/open_agy_desktop`, () =>
-        HttpResponse.json(false),
+        HttpResponse.json("gateway"),
       ),
     );
     const { result, client } = renderDesktop(true, true);
     await waitFor(() => expect(result.current.open).toBeDefined());
     await act(async () => {
-      await result.current.open?.(official);
+      await result.current.open?.({ ...relay });
     });
-    expect(toastSuccess).not.toHaveBeenCalled();
-    expect(toastError).not.toHaveBeenCalled();
+    expect(toastSuccess).toHaveBeenCalledTimes(1);
+    expect(toastSuccess.mock.calls[0][0]).toBe("provider.agyDesktop.gateway");
     client.clear();
   });
+
+  it.each(["opened", "focused"])(
+    "stays quiet when it only %s the app",
+    async (outcome) => {
+      server.use(
+        http.post(`${TAURI_ENDPOINT}/open_agy_desktop`, () =>
+          HttpResponse.json(outcome),
+        ),
+      );
+      const { result, client } = renderDesktop(true, true);
+      await waitFor(() => expect(result.current.open).toBeDefined());
+      await act(async () => {
+        await result.current.open?.(official);
+      });
+      expect(toastSuccess).not.toHaveBeenCalled();
+      expect(toastError).not.toHaveBeenCalled();
+      client.clear();
+    },
+  );
 
   it("shows the backend reason, such as quitting the running app first", async () => {
     server.use(

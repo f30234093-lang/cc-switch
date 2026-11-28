@@ -188,6 +188,7 @@
     "openAgyDesktop": "Antigravity-Desktop-App öffnen",
     "agyDesktop": {
       "switched": "Zum mit „{{name}}“ verknüpften Konto gewechselt und die Antigravity-Desktop-App geöffnet.",
+      "gateway": "Die Antigravity-Desktop-App wurde mit dem Schlüssel und Endpunkt von „{{name}}“ geöffnet, ohne Google-Anmeldung. Sie verwendet diese Karte, bis Sie sie beenden.",
       "openFailed": "Die Antigravity-Desktop-App konnte nicht geöffnet werden"
     },
     "terminalOpened": "Terminal geöffnet",

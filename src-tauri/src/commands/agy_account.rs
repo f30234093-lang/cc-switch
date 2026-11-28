@@ -54,14 +54,14 @@ pub async fn agy_desktop_status() -> Result<AgyDesktopStatus, String> {
     .map_err(|error| error.to_string())
 }
 
-/// 用 Antigravity 官方卡打开桌面版：绑了号先切过去（桌面版开着时要求先退出），再打开。
-/// 返回这次有没有切号。
+/// 用这张 Antigravity 卡打开桌面版：带 Key 的卡用桌面版自带的 LLM 网关变量启动；官方卡绑了号先
+/// 切过去（桌面版开着时要求先退出），再打开。返回实际做了什么。
 #[tauri::command(rename_all = "camelCase")]
 pub async fn open_agy_desktop(
     state: tauri::State<'_, crate::store::AppState>,
     agy_accounts: tauri::State<'_, AgyAccountState>,
     provider_id: String,
-) -> Result<bool, String> {
+) -> Result<crate::services::provider::agy_direct::DesktopOpen, String> {
     use crate::app_config::AppType;
     use crate::services::ProviderService;
 

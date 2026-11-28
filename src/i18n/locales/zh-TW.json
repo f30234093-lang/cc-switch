@@ -188,6 +188,7 @@
     "openAgyDesktop": "開啟 Antigravity 桌面版",
     "agyDesktop": {
       "switched": "已切換到「{{name}}」綁定的帳號，並開啟了 Antigravity 桌面版。",
+      "gateway": "已用「{{name}}」的 Key 和位址開啟 Antigravity 桌面版，不經 Google 登入。桌面版結束前會一直使用這張卡。",
       "openFailed": "無法開啟 Antigravity 桌面版"
     },
     "terminalOpened": "終端機已開啟",

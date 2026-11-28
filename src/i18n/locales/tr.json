@@ -188,6 +188,7 @@
     "openAgyDesktop": "Antigravity masaüstü uygulamasını aç",
     "agyDesktop": {
       "switched": "\"{{name}}\" kartına bağlı hesaba geçildi ve Antigravity masaüstü uygulaması açıldı.",
+      "gateway": "Antigravity masaüstü uygulaması \"{{name}}\" kartının anahtarı ve uç noktasıyla, Google oturumu açmadan açıldı. Uygulamadan çıkana kadar bu kartı kullanır.",
       "openFailed": "Antigravity masaüstü uygulaması açılamadı"
     },
     "terminalOpened": "Terminal açıldı",

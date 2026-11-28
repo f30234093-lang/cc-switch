@@ -188,6 +188,7 @@
     "openAgyDesktop": "Open Antigravity Desktop App",
     "agyDesktop": {
       "switched": "Switched to the account bound to \"{{name}}\" and opened the Antigravity desktop app.",
+      "gateway": "Opened the Antigravity desktop app with the key and endpoint of \"{{name}}\", without Google sign-in. It keeps using this card until you quit it.",
       "openFailed": "Couldn't open the Antigravity desktop app"
     },
     "terminalOpened": "Terminal opened",

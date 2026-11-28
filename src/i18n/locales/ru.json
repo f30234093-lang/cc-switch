@@ -188,6 +188,7 @@
     "openAgyDesktop": "Открыть приложение Antigravity",
     "agyDesktop": {
       "switched": "Выполнен переход на аккаунт, привязанный к «{{name}}», приложение Antigravity открыто.",
+      "gateway": "Приложение Antigravity открыто с ключом и адресом «{{name}}», без входа через Google. Оно будет использовать эту карточку, пока вы его не закроете.",
       "openFailed": "Не удалось открыть приложение Antigravity"
     },
     "terminalOpened": "Терминал открыт",

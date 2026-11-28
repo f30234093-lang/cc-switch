@@ -188,6 +188,7 @@
     "openAgyDesktop": "打开 Antigravity 桌面版",
     "agyDesktop": {
       "switched": "已切换到「{{name}}」绑定的账号，并打开了 Antigravity 桌面版。",
+      "gateway": "已用「{{name}}」的 Key 和地址打开 Antigravity 桌面版，不经 Google 登录。桌面版退出前会一直用这张卡。",
       "openFailed": "无法打开 Antigravity 桌面版"
     },
     "terminalOpened": "终端已打开",

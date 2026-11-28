@@ -10,8 +10,9 @@ import type { Provider } from "@/types";
 export const AGY_DESKTOP_STATUS_KEY = ["agy-desktop", "status"] as const;
 
 /**
- * Antigravity 官方卡的「打开桌面版」。桌面版（Antigravity.app）和 agy 共用钥匙串里的登录：
- * 卡上绑了号就先切过去再打开；需要切号而桌面版开着时后端会拒绝，提示用户先退出它。
+ * Antigravity 卡片的「打开桌面版」。官方卡：桌面版和 agy 共用钥匙串里的登录，卡上绑了号就先
+ * 切过去再打开。带 Key 的卡：用桌面版自带的 LLM 网关，以这张卡的 Key 和地址启动，不要 Google
+ * 登录。桌面版只能开一个，需要换方式（切号、换卡）而它开着时后端会拒绝，提示用户先退出它。
  * 只有找到了桌面版（macOS / Windows / Linux，后端 `desktop::app_path`）才返回 `open`，
  * 卡片上才有这个按钮。
  */
@@ -32,10 +33,10 @@ export function useAgyDesktop(enabled: boolean) {
       if (busy.current) return;
       busy.current = true;
       try {
-        const switched = await authApi.openAgyDesktop(provider.id);
-        if (switched) {
+        const result = await authApi.openAgyDesktop(provider.id);
+        if (result === "switched" || result === "gateway") {
           toast.success(
-            t("provider.agyDesktop.switched", { name: provider.name }),
+            t(`provider.agyDesktop.${result}`, { name: provider.name }),
             { closeButton: true },
           );
         }
