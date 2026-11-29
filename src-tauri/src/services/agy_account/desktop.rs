@@ -575,11 +575,7 @@ pub const GEMINI_API_URL: &str = "https://generativelanguage.googleapis.com";
 /// 两种认法都有。Google 自己的地址只给 `x-goog-api-key`：它会把 Bearer 当成 OAuth 令牌。
 /// 不设模型：模型列表由网关提供（只给一份固定列表时，桌面版还要的内部模型找不到，对话会失败）。
 pub fn gateway_env(api_key: &str, base_url: Option<&str>) -> Vec<(&'static str, String)> {
-    let url = base_url
-        .map(|url| url.trim().trim_end_matches('/'))
-        .filter(|url| !url.is_empty())
-        .unwrap_or(GEMINI_API_URL)
-        .to_string();
+    let url = gateway_url(base_url);
     let headers = serde_json::json!({ "x-goog-api-key": api_key }).to_string();
     let mut env = vec![
         ("AGY_LLM_GATEWAY_WIRE_PROTOCOL", "genai".to_string()),
@@ -590,6 +586,49 @@ pub fn gateway_env(api_key: &str, base_url: Option<&str>) -> Vec<(&'static str, 
     }
     env.insert(0, ("AGY_LLM_GATEWAY_URL", url));
     env
+}
+
+/// 网关地址。卡上的地址没写 `http://` / `https://`（比如 `192.168.50.1:8317`）时语言服务不认这个
+/// 网关，一个请求都不发、退回 Google 登录（2.36.0 实测），所以补上：本机、局域网、Tailscale 这类
+/// 内网地址补 `http://`（内网中转很少配证书），其他补 `https://`，免得 Key 明文发到公网。
+fn gateway_url(base_url: Option<&str>) -> String {
+    let url = base_url
+        .map(|url| url.trim().trim_end_matches('/'))
+        .filter(|url| !url.is_empty())
+        .unwrap_or(GEMINI_API_URL);
+    if url.contains("://") {
+        return url.to_string();
+    }
+    let scheme = if is_private_host(&crate::codex_config::codex_url_host(url)) {
+        "http"
+    } else {
+        "https"
+    };
+    format!("{scheme}://{url}")
+}
+
+/// 本机或内网的主机：回环、私有、链路本地、CGNAT（Tailscale 用的 100.64.0.0/10）、IPv6 ULA 地址，
+/// `localhost`、不带点的主机名，以及 `.local` / `.lan` / `.internal` / `.home.arpa` 结尾的名字。
+fn is_private_host(host: &str) -> bool {
+    use std::net::IpAddr;
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        return match ip {
+            IpAddr::V4(v4) => {
+                let [first, second, ..] = v4.octets();
+                v4.is_loopback()
+                    || v4.is_private()
+                    || v4.is_link_local()
+                    || (first == 100 && second & 0xc0 == 64)
+            }
+            IpAddr::V6(v6) => {
+                v6.is_loopback() || v6.is_unique_local() || v6.is_unicast_link_local()
+            }
+        };
+    }
+    !host.contains('.')
+        || [".localhost", ".local", ".lan", ".internal", ".home.arpa"]
+            .iter()
+            .any(|suffix| host.ends_with(suffix))
 }
 
 fn is_google_endpoint(url: &str) -> bool {
@@ -903,6 +942,50 @@ mod tests {
         assert!(!is_google_endpoint(
             "https://generativelanguage.googleapis.com.example.org"
         ));
+    }
+
+    #[test]
+    fn gateway_url_adds_a_scheme_when_the_card_has_none() {
+        // 内网地址补 http://
+        for (base, expected) in [
+            ("192.168.50.1:8317", "http://192.168.50.1:8317"),
+            (" 127.0.0.1:2048/ ", "http://127.0.0.1:2048"),
+            ("localhost:8080/gemini", "http://localhost:8080/gemini"),
+            ("nas:8317", "http://nas:8317"),
+            ("relay.lan:8317", "http://relay.lan:8317"),
+            ("100.101.102.103:8317", "http://100.101.102.103:8317"),
+            ("[fd00::1]:8080", "http://[fd00::1]:8080"),
+            ("10.0.0.5", "http://10.0.0.5"),
+        ] {
+            assert_eq!(gateway_url(Some(base)), expected, "{base}");
+        }
+        // 公网地址补 https://，免得 Key 明文出去
+        for (base, expected) in [
+            ("relay.example.com/v1", "https://relay.example.com/v1"),
+            ("8.8.8.8:443", "https://8.8.8.8:443"),
+            ("100.128.0.1", "https://100.128.0.1"),
+            (
+                "generativelanguage.googleapis.com",
+                "https://generativelanguage.googleapis.com",
+            ),
+        ] {
+            assert_eq!(gateway_url(Some(base)), expected, "{base}");
+        }
+        // 写了协议头的原样用，空的用 Gemini API
+        assert_eq!(
+            gateway_url(Some("http://example.com")),
+            "http://example.com"
+        );
+        assert_eq!(gateway_url(Some("HTTPS://x.test/")), "HTTPS://x.test");
+        assert_eq!(gateway_url(None), GEMINI_API_URL);
+        assert_eq!(gateway_url(Some("  ")), GEMINI_API_URL);
+
+        // 没写协议头的 Google 地址也只给 x-goog-api-key
+        let env = env_map(&gateway_env("k", Some("generativelanguage.googleapis.com")));
+        assert!(!env.contains_key("AGY_LLM_GATEWAY_API_KEY"));
+        let env = env_map(&gateway_env("k", Some("192.168.50.1:8317")));
+        assert_eq!(env["AGY_LLM_GATEWAY_URL"], "http://192.168.50.1:8317");
+        assert_eq!(env["AGY_LLM_GATEWAY_API_KEY"], "k");
     }
 
     #[test]
