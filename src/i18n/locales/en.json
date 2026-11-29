@@ -185,6 +185,12 @@
     "openTerminalIsolated": "Open Terminal with This Provider (Isolated)",
     "openTerminalNeedsRoute": "This card only works through Routing: a terminal would connect straight to its address, without the credentials and format conversion Routing provides. Turn on Routing, then run the client in a terminal directly",
     "openTerminalWithProvider": "Open Terminal with This Provider",
+    "openAgyDesktop": "Open Antigravity Desktop App",
+    "agyDesktop": {
+      "switched": "Switched to the account bound to \"{{name}}\" and opened the Antigravity desktop app.",
+      "gateway": "Opened the Antigravity desktop app with the key and endpoint of \"{{name}}\", without Google sign-in. It keeps using this card until you quit it.",
+      "openFailed": "Couldn't open the Antigravity desktop app"
+    },
     "terminalOpened": "Terminal opened",
     "terminalOpenFailed": "Failed to open terminal",
     "openTerminalDialog": {
@@ -207,7 +213,7 @@
       "agyBindingMissing": "The Antigravity account bound to this card is missing on this computer. Add it in Auth Center or use agy's current sign-in for this launch.",
       "agyUseCurrentLogin": "Use agy's current sign-in for this launch",
       "agySwitchBody": "Before opening, agy's sign-in switches to {{account}}, and agy sessions started afterwards use this account.",
-      "agySwitchRunning": "agy is running: open agy sessions keep the previous account and may write it back. Quit them first if you can.",
+      "agySwitchRunning": "agy or the Antigravity desktop app is running: open sessions keep the previous account and may write it back. Quit them first if you can.",
       "isolationBodyCopilot": "copilot in this terminal starts with --model set to the first model of \"{{name}}\", for this session only. The endpoint and key come from Copilot's providers.json, so other terminals can pick it with /model too."
     },
     "name": "Name",
@@ -5282,7 +5288,7 @@
       "empty": "No Antigravity accounts yet. The account agy is signed in with appears here automatically, or click Add account to sign in within agy.",
       "removeNote": "agy stays signed in: if agy is using this account, it keeps working after removal.",
       "switched": "Switched. New agy sessions will use this account.",
-      "switchedWhileRunning": "Switched. agy is running: open agy sessions keep using the previous account and may write it back. Quit agy and open it again.",
+      "switchedWhileRunning": "Switched. agy or the Antigravity desktop app is running: open sessions keep using the previous account and may write it back. Quit them and open them again.",
       "pendingNote": "agy is open in a terminal. If it isn't signed in, follow its prompts; if it is, type /logout, then /login with the account to add. It's added here automatically once done.",
       "reopenTerminal": "Reopen terminal",
       "quotaNotCurrent": "Switch to this account to check its quota"

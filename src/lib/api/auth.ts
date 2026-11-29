@@ -142,6 +142,39 @@ export async function agyAccountIsRunning(): Promise<boolean> {
   return invoke<boolean>("agy_account_is_running");
 }
 
+/**
+ * Antigravity 桌面版（和 agy 共用登录）装没装、在不在跑。macOS、Windows、Linux 都查；
+ * Flatpak 版 CC Switch 看不到桌面版，`installed` 恒为 false。
+ */
+export interface AgyDesktopStatus {
+  installed: boolean;
+  running: boolean;
+}
+
+export async function agyDesktopStatus(): Promise<AgyDesktopStatus> {
+  return invoke<AgyDesktopStatus>("agy_desktop_status");
+}
+
+/**
+ * 「打开桌面版」实际做了什么：`opened` 官方登录打开（开着时切到前台）、`switched` 先切到卡上
+ * 绑定的账号再打开、`gateway` 用这张卡的 Key 和地址启动、`focused` 这张卡的 Key 模式已经开着。
+ */
+export type AgyDesktopOpenResult =
+  | "opened"
+  | "switched"
+  | "gateway"
+  | "focused";
+
+/**
+ * 用这张 Antigravity 卡打开桌面版。带 Key 的卡用桌面版自带的 LLM 网关启动（不要 Google 登录）；
+ * 官方卡绑了号先切过去。桌面版只能开一个，需要换方式时后端会要求先退出它。
+ */
+export async function openAgyDesktop(
+  providerId: string,
+): Promise<AgyDesktopOpenResult> {
+  return invoke<AgyDesktopOpenResult>("open_agy_desktop", { providerId });
+}
+
 /** 「添加账号」等待中再开一个跑 `agy` 的终端（不重置这次登录）。 */
 export async function agyAccountOpenLoginTerminal(): Promise<void> {
   return invoke("agy_account_open_login_terminal");

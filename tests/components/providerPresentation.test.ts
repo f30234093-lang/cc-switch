@@ -1217,4 +1217,38 @@ describe("buildLaunchSections", () => {
     );
     expect(section.items[1].presentation.chips).toEqual([]);
   });
+
+  it("adds Open Desktop App to every card once the desktop app is installed", () => {
+    const openTerminal = vi.fn();
+    const openDesktop = vi.fn();
+    const [section] = buildLaunchSections({
+      app: "agy",
+      t,
+      providers: [official, relay],
+      openTerminal,
+      openDesktop,
+    });
+    // 官方卡用共用的登录，Key 卡用桌面版自带的 LLM 网关
+    for (const { provider: p, presentation } of section.items) {
+      expect(presentation.buttons.map((button) => button.key)).toEqual([
+        "openTerminal",
+        "openDesktop",
+      ]);
+      presentation.buttons[1].onClick();
+      expect(openDesktop).toHaveBeenLastCalledWith(p);
+    }
+    expect(openTerminal).not.toHaveBeenCalled();
+
+    const [withoutDesktop] = buildLaunchSections({
+      app: "agy",
+      t,
+      providers: [official, relay],
+      openTerminal,
+    });
+    for (const { presentation } of withoutDesktop.items) {
+      expect(presentation.buttons.map((button) => button.key)).toEqual([
+        "openTerminal",
+      ]);
+    }
+  });
 });

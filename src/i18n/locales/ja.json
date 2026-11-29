@@ -185,6 +185,12 @@
     "openTerminalIsolated": "このプロバイダーでターミナルを開く（環境を分離）",
     "openTerminalNeedsRoute": "このカードはルーティング経由でのみ使えます。ターミナルはカードのアドレスへ直接接続するため、ルーティングが提供する認証情報や形式変換を利用できません。ルーティングを有効にしてから、ターミナルでクライアントを直接起動してください",
     "openTerminalWithProvider": "このプロバイダーでターミナルを開く",
+    "openAgyDesktop": "Antigravity デスクトップアプリを開く",
+    "agyDesktop": {
+      "switched": "「{{name}}」に紐付けたアカウントに切り替え、Antigravity デスクトップアプリを開きました。",
+      "gateway": "「{{name}}」のキーとエンドポイントで Antigravity デスクトップアプリを開きました（Google ログインなし）。終了するまでこのカードを使います。",
+      "openFailed": "Antigravity デスクトップアプリを開けませんでした"
+    },
     "terminalOpened": "ターミナルを開きました",
     "terminalOpenFailed": "ターミナルを開けませんでした",
     "openTerminalDialog": {
@@ -207,7 +213,7 @@
       "agyBindingMissing": "このカードに紐付けられた Antigravity アカウントがこの端末にありません。「アカウント」で追加するか、今回の起動には agy の現在のログインを使用してください。",
       "agyUseCurrentLogin": "今回の起動には agy の現在のログインを使用する",
       "agySwitchBody": "開く前に agy のログインを {{account}} に切り替えます。以降に起動する agy はこのアカウントを使います。",
-      "agySwitchRunning": "agy が実行中です。開いている agy は元のアカウントのままで、元のアカウントを書き戻す可能性があります。できれば先に終了してください。",
+      "agySwitchRunning": "agy または Antigravity デスクトップアプリが実行中です。開いているものは元のアカウントのままで、元のアカウントを書き戻す可能性があります。できれば先に終了してください。",
       "isolationBodyCopilot": "このターミナルの copilot は --model で「{{name}}」の先頭モデルを選んで起動し、このセッションにのみ有効です。エンドポイントとキーは Copilot の providers.json から読むので、ほかのターミナルでも /model で選べます。"
     },
     "name": "名前",
@@ -5282,7 +5288,7 @@
       "empty": "Antigravity アカウントはまだありません。agy でログイン中のアカウントは自動でここに表示されます。「アカウントを追加」から agy でログインすることもできます。",
       "removeNote": "agy からはログアウトしません。agy が現在このアカウントを使っている場合、削除後もそのまま使えます。",
       "switched": "切り替えました。新しく起動する agy はこのアカウントを使います。",
-      "switchedWhileRunning": "切り替えました。agy が実行中です。開いている agy は元のアカウントのままで、元のアカウントを書き戻す可能性があります。agy を終了してから開き直してください。",
+      "switchedWhileRunning": "切り替えました。agy または Antigravity デスクトップアプリが実行中です。開いているものは元のアカウントのままで、元のアカウントを書き戻す可能性があります。終了してから開き直してください。",
       "pendingNote": "ターミナルで agy を開きました。未ログインなら案内に従ってログインし、ログイン済みなら /logout の後に /login で追加するアカウントにログインしてください。完了すると自動でここに追加されます。",
       "reopenTerminal": "ターミナルを再度開く",
       "quotaNotCurrent": "このアカウントに切り替えると残量を確認できます"

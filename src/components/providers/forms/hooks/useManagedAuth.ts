@@ -365,7 +365,7 @@ export function useManagedAuth(
           toast.warning(
             t("authCenter.agy.switchedWhileRunning", {
               defaultValue:
-                "已切换。检测到 agy 正在运行：已打开的 agy 仍用原账号，还可能把原账号写回去，请退出后重新打开。",
+                "已切换。检测到 agy 或 Antigravity 桌面版正在运行：已打开的仍用原账号，还可能把原账号写回去，请退出后重新打开。",
             }),
           );
         } else {

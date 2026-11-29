@@ -185,6 +185,12 @@
     "openTerminalIsolated": "Bu sağlayıcıyla terminal aç (yalıtılmış)",
     "openTerminalNeedsRoute": "Bu kart yalnızca Yönlendirme üzerinden çalışır: terminal doğrudan kartın adresine bağlanır ve Yönlendirmenin sağladığı kimlik bilgilerini ve biçim dönüştürmeyi alamaz. Yönlendirmeyi açın, ardından istemciyi terminalde doğrudan çalıştırın",
     "openTerminalWithProvider": "Bu sağlayıcıyla terminal aç",
+    "openAgyDesktop": "Antigravity masaüstü uygulamasını aç",
+    "agyDesktop": {
+      "switched": "\"{{name}}\" kartına bağlı hesaba geçildi ve Antigravity masaüstü uygulaması açıldı.",
+      "gateway": "Antigravity masaüstü uygulaması \"{{name}}\" kartının anahtarı ve uç noktasıyla, Google oturumu açmadan açıldı. Uygulamadan çıkana kadar bu kartı kullanır.",
+      "openFailed": "Antigravity masaüstü uygulaması açılamadı"
+    },
     "terminalOpened": "Terminal açıldı",
     "terminalOpenFailed": "Terminal açılamadı",
     "openTerminalDialog": {
@@ -207,7 +213,7 @@
       "agyBindingMissing": "Bu karta bağlı Antigravity hesabı bu bilgisayarda yok. Hesabı Hesaplar bölümünden ekleyin veya bu başlatma için agy'nin mevcut oturumunu kullanın.",
       "agyUseCurrentLogin": "Bu başlatma için agy'nin mevcut oturumunu kullan",
       "agySwitchBody": "Terminal açılmadan önce agy'nin oturumu {{account}} hesabına geçirilir; bundan sonra başlatılan agy oturumları bu hesabı kullanır.",
-      "agySwitchRunning": "agy çalışıyor: açık agy oturumları önceki hesabı kullanmaya devam eder ve hesabı yeniden kaydedebilir. Mümkünse önce agy oturumlarını kapatın.",
+      "agySwitchRunning": "agy veya Antigravity masaüstü uygulaması çalışıyor: açık oturumlar önceki hesabı kullanmaya devam eder ve hesabı yeniden kaydedebilir. Mümkünse önce bunları kapatın.",
       "isolationBodyCopilot": "Bu terminaldeki copilot, yalnızca bu oturum için --model ile \"{{name}}\" sağlayıcısının ilk modeliyle başlar. Uç nokta ve anahtar Copilot'un providers.json dosyasından okunur; diğer terminaller de /model ile seçebilir."
     },
     "name": "İsim",
@@ -5211,7 +5217,7 @@
       "empty": "Henüz Antigravity hesabı yok. agy'nin oturum açtığı hesap burada otomatik olarak görünür; agy içinde oturum açmak için Hesap ekle'ye de tıklayabilirsiniz.",
       "removeNote": "agy'nin oturumu açık kalır: agy bu hesabı kullanıyorsa kaldırdıktan sonra da çalışmaya devam eder.",
       "switched": "Hesap değiştirildi. Yeni agy oturumları bu hesabı kullanacak.",
-      "switchedWhileRunning": "Hesap değiştirildi. agy çalışıyor: açık agy oturumları önceki hesabı kullanmaya devam eder ve hesabı yeniden kaydedebilir. agy'yi kapatıp yeniden açın.",
+      "switchedWhileRunning": "Hesap değiştirildi. agy veya Antigravity masaüstü uygulaması çalışıyor: açık oturumlar önceki hesabı kullanmaya devam eder ve hesabı yeniden kaydedebilir. Kapatıp yeniden açın.",
       "pendingNote": "agy bir terminalde açıldı. Oturum açık değilse yönergeleri izleyin; açıksa önce /logout, ardından eklenecek hesapla /login yazın. Tamamlandığında buraya otomatik olarak eklenir.",
       "reopenTerminal": "Terminali yeniden aç",
       "quotaNotCurrent": "Kotasını görmek için bu hesaba geçin"

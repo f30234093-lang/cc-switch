@@ -651,38 +651,52 @@ export interface LaunchInput {
   t: TFunction;
   providers: Provider[];
   openTerminal: (provider: Provider) => void;
+  /** 装了 Antigravity 桌面版时的第二个主按钮：官方卡用共用的登录，Key 卡用桌面版的 LLM 网关 */
+  openDesktop?: (provider: Provider) => void;
 }
 
 /**
  * Antigravity：第三方 Key 只能经环境变量交给 CC Switch 打开的那个 agy，管不到用户自己敲的
- * `agy`，所以没有「启用 / 使用中」，每张卡的主操作就是「打开终端」，哪张都能删。
+ * `agy`，所以没有「启用 / 使用中」，每张卡的主操作就是「打开终端」，哪张都能删。装了桌面版时
+ * 每张卡还有「打开桌面版」。
  */
 export function buildLaunchSections(input: LaunchInput): ProviderSection[] {
-  const { app, t, providers, openTerminal } = input;
+  const { app, t, providers, openTerminal, openDesktop } = input;
   return [
     {
       key: "all",
-      items: providers.map((p) => ({
-        provider: p,
-        presentation: {
-          chips: isOfficialAccount(app, p)
-            ? [
-                {
-                  key: "official",
-                  label: t("providerCard.chip.official"),
-                  tone: "outline",
-                },
-              ]
-            : [],
-          buttons: [
-            {
-              key: "openTerminal",
-              label: t("provider.openTerminalWithProvider"),
-              onClick: () => openTerminal(p),
-            },
-          ],
-        },
-      })),
+      items: providers.map((p) => {
+        const official = isOfficialAccount(app, p);
+        const buttons: CardButton[] = [
+          {
+            key: "openTerminal",
+            label: t("provider.openTerminalWithProvider"),
+            onClick: () => openTerminal(p),
+          },
+        ];
+        if (openDesktop) {
+          buttons.push({
+            key: "openDesktop",
+            label: t("provider.openAgyDesktop"),
+            onClick: () => openDesktop(p),
+          });
+        }
+        return {
+          provider: p,
+          presentation: {
+            chips: official
+              ? [
+                  {
+                    key: "official",
+                    label: t("providerCard.chip.official"),
+                    tone: "outline",
+                  },
+                ]
+              : [],
+            buttons,
+          },
+        };
+      }),
     },
   ];
 }

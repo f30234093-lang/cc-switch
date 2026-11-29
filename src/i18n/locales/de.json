@@ -185,6 +185,12 @@
     "openTerminalIsolated": "Terminal mit diesem Anbieter öffnen (isoliert)",
     "openTerminalNeedsRoute": "Diese Karte funktioniert nur über das Routing: Ein Terminal würde sich direkt mit ihrer Adresse verbinden, ohne die Zugangsdaten und Formatkonvertierung, die das Routing bereitstellt. Schalten Sie das Routing ein und führen Sie den Client dann direkt in einem Terminal aus",
     "openTerminalWithProvider": "Terminal mit diesem Anbieter öffnen",
+    "openAgyDesktop": "Antigravity-Desktop-App öffnen",
+    "agyDesktop": {
+      "switched": "Zum mit „{{name}}“ verknüpften Konto gewechselt und die Antigravity-Desktop-App geöffnet.",
+      "gateway": "Die Antigravity-Desktop-App wurde mit dem Schlüssel und Endpunkt von „{{name}}“ geöffnet, ohne Google-Anmeldung. Sie verwendet diese Karte, bis Sie sie beenden.",
+      "openFailed": "Die Antigravity-Desktop-App konnte nicht geöffnet werden"
+    },
     "terminalOpened": "Terminal geöffnet",
     "terminalOpenFailed": "Terminal konnte nicht geöffnet werden",
     "openTerminalDialog": {
@@ -207,7 +213,7 @@
       "agyBindingMissing": "Das mit dieser Karte verknüpfte Antigravity-Konto fehlt auf diesem Computer. Füge es unter „Konten“ hinzu oder verwende für diesen Start die aktuelle agy-Anmeldung.",
       "agyUseCurrentLogin": "Aktuelle agy-Anmeldung für diesen Start verwenden",
       "agySwitchBody": "Vor dem Öffnen wechselt die Anmeldung von agy zu {{account}}; danach gestartete agy-Sitzungen verwenden dieses Konto.",
-      "agySwitchRunning": "agy läuft: Geöffnete agy-Sitzungen behalten das vorherige Konto und schreiben es möglicherweise zurück. Beenden Sie sie nach Möglichkeit zuerst.",
+      "agySwitchRunning": "agy oder die Antigravity-Desktop-App läuft: Geöffnete Sitzungen behalten das vorherige Konto und schreiben es möglicherweise zurück. Beenden Sie sie nach Möglichkeit zuerst.",
       "isolationBodyCopilot": "copilot startet in diesem Terminal mit --model auf das erste Modell von „{{name}}“, nur für diese Sitzung. Endpunkt und Schlüssel stammen aus der providers.json von Copilot, daher können andere Terminals es ebenfalls mit /model auswählen."
     },
     "name": "Name",
@@ -5282,7 +5288,7 @@
       "empty": "Noch keine Antigravity-Konten. Das Konto, mit dem agy angemeldet ist, erscheint hier automatisch; oder klicke auf „Konto hinzufügen“, um dich in agy anzumelden.",
       "removeNote": "agy bleibt angemeldet: Wenn agy dieses Konto verwendet, funktioniert es nach dem Entfernen weiter.",
       "switched": "Gewechselt. Neue agy-Sitzungen verwenden dieses Konto.",
-      "switchedWhileRunning": "Gewechselt. agy läuft: Geöffnete agy-Sitzungen verwenden weiter das vorherige Konto und schreiben es möglicherweise zurück. Beenden Sie agy und öffnen Sie es erneut.",
+      "switchedWhileRunning": "Gewechselt. agy oder die Antigravity-Desktop-App läuft: Geöffnete Sitzungen verwenden weiter das vorherige Konto und schreiben es möglicherweise zurück. Beenden Sie sie und öffnen Sie sie erneut.",
       "pendingNote": "agy ist in einem Terminal geöffnet. Ist es nicht angemeldet, folge den Hinweisen; ist es angemeldet, gib /logout und dann /login mit dem hinzuzufügenden Konto ein. Danach wird es hier automatisch hinzugefügt.",
       "reopenTerminal": "Terminal erneut öffnen",
       "quotaNotCurrent": "Wechsle zu diesem Konto, um sein Kontingent abzufragen"
