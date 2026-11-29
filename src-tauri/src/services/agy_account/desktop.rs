@@ -12,13 +12,16 @@
 //! 第三方 Key 卡也能打开桌面版：用语言服务自带的「LLM 网关」环境变量启动，不经 Google 登录，
 //! 模型和对话都走卡上的地址（见 [`gateway_env`]）。
 //!
-//! 安装位置（2.36 的官方安装包，Windows / Linux 按安装包和 electron-builder 的默认值推断，未实测）：
+//! 安装位置（2.36 的官方安装包；Windows 按用户安装、Linux 的 tar.gz 都实测过）：
 //! - macOS：`/Applications` 或 `~/Applications` 下的 `Antigravity.app`。
 //! - Windows：NSIS 安装包，按用户装在 `%LOCALAPPDATA%\Programs\Antigravity`，按机器装在
 //!   `%ProgramFiles%\Antigravity`，主程序 `Antigravity.exe`。
-//! - Linux：`.deb` 装在 `/opt/Antigravity`，主程序 `antigravity`；AppImage 只有一个文件，在
-//!   `~/Applications`、`~/.local/bin`、`~/Downloads` 里按文件名找。Flatpak 版 CC Switch 看不到
-//!   `/opt`，也启动不了沙盒外的程序，不支持。
+//! - Linux：官方只发 tar.gz，解出来是 `Antigravity-x64/`（ARM 是 `Antigravity-arm64/`），主程序
+//!   `antigravity`，没有安装程序：用户自己解压到某处，多半再建个 `.desktop` 启动项或链到 PATH 上，
+//!   找法见 [`linux_app_path`]。Ubuntu 24.04 起普通程序不能用 user namespace，这时
+//!   `chrome-sandbox` 不是 root 的 4755 就一启动就中止，见 [`misconfigured_sandbox`]。官方不发
+//!   AppImage，有人自己打包的也认。Flatpak 版 CC Switch 看不到 `/opt`，也启动不了沙盒外的程序，
+//!   不支持。
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -94,7 +97,7 @@ pub fn app_path() -> Option<PathBuf> {
     }
     #[cfg(target_os = "linux")]
     {
-        find_installed(&candidates()).or_else(|| find_appimage(&appimage_dirs()))
+        linux_app_path()
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -102,6 +105,7 @@ pub fn app_path() -> Option<PathBuf> {
     }
 }
 
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 fn find_installed(candidates: &[Candidate]) -> Option<PathBuf> {
     candidates
         .iter()
@@ -139,31 +143,265 @@ fn candidates() -> Vec<Candidate> {
         .collect()
 }
 
-#[cfg(target_os = "linux")]
-fn candidates() -> Vec<Candidate> {
-    [
-        "/opt/Antigravity",
-        "/opt/antigravity",
-        "/usr/lib/antigravity",
-    ]
-    .into_iter()
-    .map(|dir| install_dir(PathBuf::from(dir), "antigravity"))
-    .collect()
-}
-
 #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 fn candidates() -> Vec<Candidate> {
     Vec::new()
 }
 
+/// Linux 上按这个顺序找，取第一个找到的：
+/// 1. 用户点的启动项：名字里带 `antigravity` 的 `.desktop` 的 `Exec=`，再是 PATH 上的
+///    `antigravity`，顺着软链接找到主程序（主程序旁边要有 `resources/bin/language_server`，旧版
+///    IDE 的启动项因此不算）；
+/// 2. 常见的解压位置下以 `Antigravity` 开头的文件夹（见 [`unpack_parents`]）；
+/// 3. AppImage。
+#[cfg(target_os = "linux")]
+fn linux_app_path() -> Option<PathBuf> {
+    let path = search_path();
+    desktop_entry_files(&applications_dirs())
+        .iter()
+        .filter_map(|file| std::fs::read_to_string(file).ok())
+        .filter_map(|contents| desktop_entry_program(&contents))
+        .filter_map(|program| resolve_program(&program, &path))
+        .chain(path.iter().map(|dir| dir.join("antigravity")))
+        .find_map(|program| install_of_program(&program))
+        .or_else(|| find_unpacked(&unpack_parents()))
+        .or_else(|| find_appimage(&appimage_dirs()))
+}
+
+/// 下载文件夹：`~/Downloads`，加上 `user-dirs.dirs` 里本地化的那个（中文桌面是 `~/下载`）。
+#[cfg(target_os = "linux")]
+fn download_dirs(home: &Path) -> Vec<PathBuf> {
+    let mut found = vec![home.join("Downloads")];
+    if let Some(dir) = dirs::download_dir() {
+        push_unique(&mut found, dir);
+    }
+    found
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn push_unique(list: &mut Vec<PathBuf>, path: PathBuf) {
+    if !list.contains(&path) {
+        list.push(path);
+    }
+}
+
+/// tar.gz 常被解压到的地方，按先系统、后家目录的顺序。
+#[cfg(target_os = "linux")]
+fn unpack_parents() -> Vec<PathBuf> {
+    let home = crate::config::get_home_dir();
+    let mut parents = vec![
+        PathBuf::from("/opt"),
+        PathBuf::from("/usr/lib"),
+        home.join("Applications"),
+        home.join(".local").join("opt"),
+        home.join(".local").join("share"),
+        home.join("opt"),
+        home.clone(),
+    ];
+    for dir in download_dirs(&home) {
+        push_unique(&mut parents, dir);
+    }
+    parents
+}
+
 #[cfg(target_os = "linux")]
 fn appimage_dirs() -> Vec<PathBuf> {
     let home = crate::config::get_home_dir();
-    vec![
-        home.join("Applications"),
-        home.join(".local").join("bin"),
-        home.join("Downloads"),
-    ]
+    let mut found = vec![home.join("Applications"), home.join(".local").join("bin")];
+    for dir in download_dirs(&home) {
+        push_unique(&mut found, dir);
+    }
+    found
+}
+
+/// 找 `.desktop` 的文件夹：`$XDG_DATA_HOME`（默认 `~/.local/share`）在前，再是 `$XDG_DATA_DIRS`
+/// （默认 `/usr/local/share:/usr/share`），各自下面的 `applications`。
+#[cfg(target_os = "linux")]
+fn applications_dirs() -> Vec<PathBuf> {
+    let data_home = std::env::var_os("XDG_DATA_HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| crate::config::get_home_dir().join(".local").join("share"));
+    let data_dirs = std::env::var("XDG_DATA_DIRS")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "/usr/local/share:/usr/share".to_string());
+    let mut found = Vec::new();
+    for dir in std::iter::once(data_home).chain(
+        data_dirs
+            .split(':')
+            .filter(|dir| !dir.is_empty())
+            .map(PathBuf::from),
+    ) {
+        push_unique(&mut found, dir.join("applications"));
+    }
+    found
+}
+
+/// 找程序用的 PATH。从桌面打开的 CC Switch 的 PATH 里常常没有 `~/.local/bin`，补上它和
+/// `/usr/local/bin`、`/usr/bin`。
+#[cfg(target_os = "linux")]
+fn search_path() -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = Vec::new();
+    if let Some(path) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path).filter(|dir| dir.is_absolute()) {
+            push_unique(&mut found, dir);
+        }
+    }
+    for dir in [
+        crate::config::get_home_dir().join(".local").join("bin"),
+        PathBuf::from("/usr/local/bin"),
+        PathBuf::from("/usr/bin"),
+    ] {
+        push_unique(&mut found, dir);
+    }
+    found
+}
+
+/// 这些文件夹里文件名带 `antigravity`（不分大小写）的 `.desktop`，每个文件夹内按文件名排。
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn desktop_entry_files(dirs: &[PathBuf]) -> Vec<PathBuf> {
+    dirs.iter()
+        .flat_map(|dir| {
+            let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| {
+                    path.file_name()
+                        .and_then(|name| name.to_str())
+                        .map(str::to_ascii_lowercase)
+                        .is_some_and(|name| {
+                            name.ends_with(".desktop") && name.contains("antigravity")
+                        })
+                })
+                .collect();
+            files.sort();
+            files
+        })
+        .collect()
+}
+
+/// `.desktop` 里 `[Desktop Entry]` 一节的 `Exec=` 要运行的程序（不看 `[Desktop Action …]`）。
+/// 开头的 `env` 和它后面的 `变量=值`、选项跳过。
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn desktop_entry_program(contents: &str) -> Option<PathBuf> {
+    let mut in_entry = false;
+    for line in contents.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_entry = line == "[Desktop Entry]";
+            continue;
+        }
+        let Some(value) = in_entry
+            .then(|| line.strip_prefix("Exec"))
+            .flatten()
+            .and_then(|rest| rest.trim_start().strip_prefix('='))
+        else {
+            continue;
+        };
+        let args = exec_args(value.trim());
+        let mut args = args.iter().peekable();
+        if args.peek().is_some_and(|first| {
+            Path::new(first.as_str()).file_name() == Some(std::ffi::OsStr::new("env"))
+        }) {
+            args.next();
+            while let Some(arg) = args.next_if(|arg| arg.starts_with('-') || arg.contains('=')) {
+                // `-u 变量`、`-C 文件夹` 的参数是下一个词
+                if matches!(arg.as_str(), "-u" | "--unset" | "-C" | "--chdir") {
+                    args.next();
+                }
+            }
+        }
+        return args.next().map(PathBuf::from);
+    }
+    None
+}
+
+/// 按 Desktop Entry 规范切 `Exec=` 的值：空白分隔，双引号里可以有空格，引号里的 `\` 转义下一个字符。
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn exec_args(value: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    let mut current = String::new();
+    let mut in_token = false;
+    let mut in_quotes = false;
+    let mut chars = value.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => {
+                in_quotes = !in_quotes;
+                in_token = true;
+            }
+            '\\' if in_quotes => {
+                if let Some(next) = chars.next() {
+                    current.push(next);
+                }
+            }
+            c if c.is_whitespace() && !in_quotes => {
+                if in_token {
+                    args.push(std::mem::take(&mut current));
+                    in_token = false;
+                }
+            }
+            c => {
+                current.push(c);
+                in_token = true;
+            }
+        }
+    }
+    if in_token {
+        args.push(current);
+    }
+    args
+}
+
+/// `Exec=` 里的程序：绝对路径原样用，光一个名字时在 `path` 里找，其他（相对路径）不认。
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn resolve_program(program: &Path, path: &[PathBuf]) -> Option<PathBuf> {
+    if program.is_absolute() {
+        return Some(program.to_path_buf());
+    }
+    if program.components().count() != 1 {
+        return None;
+    }
+    path.iter()
+        .map(|dir| dir.join(program))
+        .find(|candidate| candidate.is_file())
+}
+
+/// 顺着软链接找到真正的主程序；它旁边有 `resources/bin/language_server` 才是桌面版。
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn install_of_program(program: &Path) -> Option<PathBuf> {
+    let exe = std::fs::canonicalize(program).ok()?;
+    let dir = exe.parent()?;
+    (exe.is_file() && has_language_server(&dir.join("resources"))).then_some(exe)
+}
+
+/// 按顺序在这些文件夹下找解压出来的桌面版（名字见 [`is_desktop_app_name`]，比如
+/// `Antigravity-x64`）；一个文件夹下有好几份时取主程序最近修改的那份。
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn find_unpacked(parents: &[PathBuf]) -> Option<PathBuf> {
+    parents.iter().find_map(|parent| {
+        std::fs::read_dir(parent)
+            .ok()?
+            .flatten()
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_str()
+                    .is_some_and(|name| is_desktop_app_name(&name.to_ascii_lowercase()))
+            })
+            .map(|entry| install_dir(entry.path(), "antigravity"))
+            .filter(Candidate::is_installed)
+            .map(|candidate| {
+                let modified = std::fs::metadata(&candidate.launch)
+                    .and_then(|metadata| metadata.modified())
+                    .ok();
+                (modified, candidate.launch)
+            })
+            .max()
+            .map(|(_, launch)| launch)
+    })
 }
 
 /// 按顺序在这些文件夹里找桌面版的 AppImage；一个文件夹里有好几个时取最近修改的那个。
@@ -188,16 +426,20 @@ fn find_appimage(dirs: &[PathBuf]) -> Option<PathBuf> {
 /// `Antigravity` 开头、`.AppImage` 结尾（不分大小写），`Antigravity IDE` / `antigravity-ide` 不算。
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn is_appimage_name(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    let Some(rest) = lower
-        .strip_prefix("antigravity")
-        .and_then(|rest| rest.strip_suffix(".appimage"))
-    else {
-        return false;
-    };
-    !rest
-        .trim_start_matches([' ', '-', '_', '.'])
-        .starts_with("ide")
+    name.to_ascii_lowercase()
+        .strip_suffix(".appimage")
+        .is_some_and(is_desktop_app_name)
+}
+
+/// 小写的名字以 `antigravity` 开头、后面接的不是 `ide`：`antigravity`、`antigravity-x64`、
+/// `antigravity_2.36.0` 算，`antigravity ide`、`antigravity-ide` 不算。
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn is_desktop_app_name(lower: &str) -> bool {
+    lower.strip_prefix("antigravity").is_some_and(|rest| {
+        !rest
+            .trim_start_matches([' ', '-', '_', '.'])
+            .starts_with("ide")
+    })
 }
 
 #[cfg(unix)]
@@ -455,6 +697,14 @@ fn spawn(exe: &Path, env: &[(&'static str, String)]) -> Result<Arc<AtomicBool>, 
         command.process_group(0);
     }
     let mut child = command.spawn().map_err(|error| AppError::io(exe, error))?;
+    #[cfg(target_os = "linux")]
+    if let Some(sandbox) = misconfigured_sandbox(exe) {
+        // 沙盒不对时 Chromium 一启动就中止，用户点了什么也看不到；等一小会儿，马上退出了就说原因。
+        // 有 AppArmor 规则放行时它能正常起来，所以不提前拦。
+        if exits_with_failure_within(&mut child, std::time::Duration::from_secs(2)) {
+            return Err(sandbox_error(&sandbox));
+        }
+    }
     let exited = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&exited);
     // 收掉退出的子进程（免得留下僵尸进程），顺便记下它退出了
@@ -463,6 +713,66 @@ fn spawn(exe: &Path, env: &[(&'static str, String)]) -> Result<Arc<AtomicBool>, 
         flag.store(true, Ordering::SeqCst);
     });
     Ok(exited)
+}
+
+/// 主程序旁边的 `chrome-sandbox` 没配好、而这台电脑又不让普通程序用 user namespace 时，返回它的
+/// 路径。这时 Chromium 只能靠这个 SUID 沙盒，它不是 root 的、带 setuid 位的（官方 tar.gz 里是
+/// 0755，解压出来归解压的人），Chromium 就一启动就中止（实测 Ubuntu 26.04 + 2.36.0）。
+#[cfg(target_os = "linux")]
+fn misconfigured_sandbox(exe: &Path) -> Option<PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+    let sandbox = exe.parent()?.join("chrome-sandbox");
+    let metadata = std::fs::metadata(&sandbox).ok()?;
+    (!sandbox_helper_ready(metadata.uid(), metadata.mode()) && userns_restricted())
+        .then_some(sandbox)
+}
+
+/// SUID 沙盒能用：归 root 且带 setuid 位。
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn sandbox_helper_ready(uid: u32, mode: u32) -> bool {
+    uid == 0 && mode & 0o4000 != 0
+}
+
+/// 普通程序不能建 user namespace：Ubuntu 24.04 起 AppArmor 默认这么限制，有的发行版用另外两个开关。
+#[cfg(target_os = "linux")]
+fn userns_restricted() -> bool {
+    let read = |path: &str| {
+        std::fs::read_to_string(path)
+            .map(|value| value.trim().to_string())
+            .ok()
+    };
+    read("/proc/sys/kernel/apparmor_restrict_unprivileged_userns").as_deref() == Some("1")
+        || read("/proc/sys/kernel/unprivileged_userns_clone").as_deref() == Some("0")
+        || read("/proc/sys/user/max_user_namespaces").as_deref() == Some("0")
+}
+
+/// 在 `within` 之内，子进程是不是已经以失败退出了（退出了就顺手收掉）。
+#[cfg(target_os = "linux")]
+fn exits_with_failure_within(child: &mut std::process::Child, within: std::time::Duration) -> bool {
+    let deadline = std::time::Instant::now() + within;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return !status.success(),
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            _ => return false,
+        }
+    }
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn sandbox_error(sandbox: &Path) -> AppError {
+    let path = sandbox.display();
+    AppError::localized(
+        "agy.desktop.sandbox",
+        format!(
+            "Antigravity 桌面版一启动就退出了：这台电脑不让普通程序用 user namespace（Ubuntu 24.04 起默认如此），Chromium 的沙盒程序 {path} 就得归 root 所有、权限 4755。请在终端运行 sudo chown root:root \"{path}\" && sudo chmod 4755 \"{path}\"，再打开。"
+        ),
+        format!(
+            "The Antigravity desktop app quit right after starting. This system doesn't let regular programs use user namespaces (the default since Ubuntu 24.04), so Chromium's sandbox helper {path} must be owned by root with mode 4755. Run sudo chown root:root \"{path}\" && sudo chmod 4755 \"{path}\" in a terminal, then open it again."
+        ),
+    )
 }
 
 pub fn unsupported_error() -> AppError {
@@ -481,8 +791,8 @@ pub fn not_installed_error() -> AppError {
         )
     } else if cfg!(target_os = "linux") {
         (
-            "没有找到 Antigravity 桌面版：请先装官方 .deb（装在 /opt/Antigravity），或把 Antigravity.AppImage 放进 ~/Applications 并加上可执行权限",
-            "The Antigravity desktop app was not found. Install the official .deb (it goes to /opt/Antigravity), or put an executable Antigravity.AppImage in ~/Applications.",
+            "没有找到 Antigravity 桌面版：请从官网下载 Linux 版 tar.gz，解压到 /opt 或 ~/Applications（解出来是 Antigravity-x64 文件夹），或者建一个指向其中 antigravity 的 .desktop 启动项",
+            "The Antigravity desktop app was not found. Download the Linux .tar.gz from the official site and extract it into /opt or ~/Applications (it unpacks to an Antigravity-x64 folder), or add a .desktop launcher that runs the antigravity program inside it.",
         )
     } else {
         (
@@ -762,5 +1072,162 @@ mod tests {
             Some(applications.join("Antigravity.AppImage"))
         );
         assert_eq!(find_appimage(&[temp.path().join("missing")]), None);
+    }
+
+    #[test]
+    fn reads_the_program_from_a_desktop_entry() {
+        let entry = "[Desktop Entry]\nName=Antigravity\nTryExec=/nope\nExec=/opt/antigravity/antigravity %U\n\n[Desktop Action new-window]\nExec=/other/antigravity --new-window\n";
+        assert_eq!(
+            desktop_entry_program(entry),
+            Some(PathBuf::from("/opt/antigravity/antigravity"))
+        );
+        // 只看 [Desktop Entry] 一节
+        assert_eq!(
+            desktop_entry_program("[Desktop Action x]\nExec=/a/antigravity\n"),
+            None
+        );
+        // 引号里的空格、env 前缀、等号两边的空格、光一个名字
+        assert_eq!(
+            desktop_entry_program(
+                "[Desktop Entry]\nExec = env -u GEMINI_API_KEY ELECTRON_OZONE_PLATFORM_HINT=wayland \"/home/me/My Apps/Antigravity-x64/antigravity\" --flag %U\n"
+            ),
+            Some(PathBuf::from("/home/me/My Apps/Antigravity-x64/antigravity"))
+        );
+        assert_eq!(
+            desktop_entry_program("[Desktop Entry]\nExec=antigravity %U\n"),
+            Some(PathBuf::from("antigravity"))
+        );
+        assert_eq!(
+            desktop_entry_program("[Desktop Entry]\nExecutable=x\n"),
+            None
+        );
+    }
+
+    #[test]
+    fn splits_exec_values_like_the_desktop_entry_spec() {
+        assert_eq!(
+            exec_args(r#""/a b/c" -x "q\"uote" %U"#),
+            vec!["/a b/c", "-x", "q\"uote", "%U"]
+        );
+        assert_eq!(exec_args("  one   two "), vec!["one", "two"]);
+        assert_eq!(exec_args(r#""""#), vec![""]);
+        assert!(exec_args("   ").is_empty());
+    }
+
+    #[test]
+    fn resolves_bare_program_names_on_the_search_path() {
+        let temp = tempfile::tempdir().unwrap();
+        let bin = temp.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("antigravity"), b"").unwrap();
+        let path = [temp.path().join("empty"), bin.clone()];
+
+        assert_eq!(
+            resolve_program(Path::new("antigravity"), &path),
+            Some(bin.join("antigravity"))
+        );
+        assert_eq!(resolve_program(Path::new("missing"), &path), None);
+        assert_eq!(resolve_program(Path::new("bin/antigravity"), &path), None);
+        assert_eq!(
+            resolve_program(Path::new("/opt/x/antigravity"), &path),
+            Some(PathBuf::from("/opt/x/antigravity"))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn follows_launcher_symlinks_to_the_desktop_install() {
+        let temp = tempfile::tempdir().unwrap();
+        let desktop = install(&temp.path().join("opt").join("antigravity"), true);
+        let old_ide = install(&temp.path().join("share").join("antigravity"), false);
+        let bin = temp.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::os::unix::fs::symlink(&desktop.launch, bin.join("antigravity")).unwrap();
+        std::os::unix::fs::symlink(&old_ide.launch, bin.join("antigravity-old")).unwrap();
+
+        let resolved = install_of_program(&bin.join("antigravity")).unwrap();
+        assert_eq!(resolved, std::fs::canonicalize(&desktop.launch).unwrap());
+        assert_eq!(install_of_program(&bin.join("antigravity-old")), None);
+        assert_eq!(install_of_program(&bin.join("missing")), None);
+        // 指到语言服务自己不算：它旁边没有 resources/
+        assert_eq!(
+            install_of_program(&desktop.resources.join("bin").join(LANGUAGE_SERVER)),
+            None
+        );
+    }
+
+    #[test]
+    fn finds_unpacked_tarballs_by_folder_name() {
+        let temp = tempfile::tempdir().unwrap();
+        let system = temp.path().join("opt");
+        let home = temp.path().join("home");
+        // 名字不对的、旧版 IDE 的不算
+        install(&system.join("antigravity-ide"), true);
+        install(&system.join("Antigravity IDE"), true);
+        install(&system.join("tools"), true);
+        install(&system.join("antigravity-old"), false);
+        let parents = [system.clone(), home.clone(), temp.path().join("missing")];
+        assert_eq!(find_unpacked(&parents), None);
+
+        let in_home = install(&home.join("Antigravity-x64"), true);
+        assert_eq!(find_unpacked(&parents), Some(in_home.launch));
+        // 前面的文件夹先
+        let in_opt = install(&system.join("Antigravity-arm64"), true);
+        assert_eq!(find_unpacked(&parents), Some(in_opt.launch));
+    }
+
+    #[test]
+    fn desktop_app_names() {
+        for name in [
+            "antigravity",
+            "antigravity-x64",
+            "antigravity_2.36.0",
+            "antigravity-arm64",
+        ] {
+            assert!(is_desktop_app_name(name), "{name}");
+        }
+        for name in [
+            "antigravity ide",
+            "antigravity-ide",
+            "antigravity.ide",
+            "my-antigravity",
+            "agy",
+        ] {
+            assert!(!is_desktop_app_name(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn lists_only_antigravity_desktop_entries() {
+        let temp = tempfile::tempdir().unwrap();
+        let user = temp.path().join("user");
+        let system = temp.path().join("system");
+        std::fs::create_dir_all(&user).unwrap();
+        std::fs::create_dir_all(&system).unwrap();
+        for file in [
+            "b-Antigravity.desktop",
+            "antigravity.desktop",
+            "code.desktop",
+            "antigravity.png",
+        ] {
+            std::fs::write(user.join(file), b"").unwrap();
+        }
+        std::fs::write(system.join("google-antigravity.desktop"), b"").unwrap();
+
+        assert_eq!(
+            desktop_entry_files(&[user.clone(), temp.path().join("missing"), system.clone()]),
+            vec![
+                user.join("antigravity.desktop"),
+                user.join("b-Antigravity.desktop"),
+                system.join("google-antigravity.desktop"),
+            ]
+        );
+    }
+
+    #[test]
+    fn suid_sandbox_needs_root_and_the_setuid_bit() {
+        assert!(sandbox_helper_ready(0, 0o104755));
+        assert!(!sandbox_helper_ready(0, 0o100755));
+        assert!(!sandbox_helper_ready(1000, 0o104755));
     }
 }
