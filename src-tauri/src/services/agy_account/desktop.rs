@@ -1128,10 +1128,9 @@ mod tests {
         );
         assert_eq!(resolve_program(Path::new("missing"), &path), None);
         assert_eq!(resolve_program(Path::new("bin/antigravity"), &path), None);
-        assert_eq!(
-            resolve_program(Path::new("/opt/x/antigravity"), &path),
-            Some(PathBuf::from("/opt/x/antigravity"))
-        );
+        // 绝对路径原样用（不管存不存在）；用临时目录拼，Windows 上 `/opt/...` 没有盘符不算绝对路径
+        let absolute = temp.path().join("opt").join("antigravity");
+        assert_eq!(resolve_program(&absolute, &path), Some(absolute));
     }
 
     #[cfg(unix)]
