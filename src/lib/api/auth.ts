@@ -1,4 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { WorkBuddyEdition } from "@/config/workbuddy";
+
+export type { WorkBuddyEdition };
 import type { CredentialStatus } from "@/types/subscription";
 
 export type ManagedAuthProvider =
@@ -19,7 +22,8 @@ export type ManagedLoginMethod = CodexLoginMethod | "copy_link";
 export type AuthCenterTarget =
   | ManagedAuthProvider
   | "kimi_oauth"
-  | "dsh_account";
+  | "dsh_account"
+  | "qoder_oauth";
 
 export const CODEX_OAUTH_DUPLICATE_ACCOUNT_ERROR =
   "codex_oauth_duplicate_account";
@@ -42,7 +46,7 @@ export interface ManagedAuthAccount {
   login_expires_at?: number | null;
   /** Claude official only: plan (`pro` / `max` / `team` / `enterprise`) from the account's sign-in. */
   plan?: string | null;
-  /** Claude official only: `rateLimitTier` (e.g. `default_claude_max_20x`), tells Max 5x from 20x. */
+  /** Claude official only: `rateLimitTier` (e.g. `default_claude_max_20x`), tells Max from Ultra (formerly Max 5x / 20x). */
   rate_limit_tier?: string | null;
 }
 
@@ -52,6 +56,8 @@ export interface ManagedAuthStatus {
   default_account_id: string | null;
   migration_error?: string | null;
   accounts: ManagedAuthAccount[];
+  /** agy-only：钥匙串里现在的登录还没收录进账号表，这里给出它的显示名，界面凭它提示用户点「收录当前账号」 */
+  uncollected_login?: string | null;
 }
 
 export interface ManagedAuthDeviceCodeResponse {
@@ -63,6 +69,8 @@ export interface ManagedAuthDeviceCodeResponse {
   interval: number;
   /** 后端已经把登录页交给系统浏览器了（Claude 官方账号在 Windows 上由 Claude Code 自己打开），前端不要再开一次 */
   browser_opened?: boolean;
+  /** agy 专用：这次登录的入口——acp（应用内 agy acp --login）、terminal（终端里跑 agy）或 desktop（Antigravity 桌面端登录），前端按它切换提示与操作按钮 */
+  login_surface?: "acp" | "terminal" | "desktop" | null;
 }
 
 export async function authStartLogin(
@@ -137,55 +145,39 @@ export async function authLogout(
   });
 }
 
-/** 有没有正在运行的 agy：在跑的 agy 还用切换前的账号，续期时可能把旧登录写回去。 */
-export async function agyAccountIsRunning(): Promise<boolean> {
-  return invoke<boolean>("agy_account_is_running");
-}
-
-/**
- * Antigravity 桌面版（和 agy 共用登录）装没装、在不在跑。macOS、Windows、Linux 都查；
- * Flatpak 版 CC Switch 看不到桌面版，`installed` 恒为 false。
- */
-export interface AgyDesktopStatus {
-  installed: boolean;
-  running: boolean;
-}
-
-export async function agyDesktopStatus(): Promise<AgyDesktopStatus> {
-  return invoke<AgyDesktopStatus>("agy_desktop_status");
-}
-
-/**
- * 「打开桌面版」实际做了什么：`opened` 官方登录打开（开着时切到前台）、`switched` 先切到卡上
- * 绑定的账号再打开、`gateway` 用这张卡的 Key 和地址启动、`focused` 这张卡的 Key 模式已经开着。
- */
-export type AgyDesktopOpenResult =
-  | "opened"
-  | "switched"
-  | "gateway"
-  | "focused";
-
-/**
- * 用这张 Antigravity 卡打开桌面版。带 Key 的卡用桌面版自带的 LLM 网关启动（不要 Google 登录）；
- * 官方卡绑了号先切过去。桌面版只能开一个，需要换方式时后端会要求先退出它。
- */
-export async function openAgyDesktop(
-  providerId: string,
-): Promise<AgyDesktopOpenResult> {
-  return invoke<AgyDesktopOpenResult>("open_agy_desktop", { providerId });
-}
-
 /** 「添加账号」等待中再开一个跑 `agy` 的终端（不重置这次登录）。 */
 export async function agyAccountOpenLoginTerminal(): Promise<void> {
   return invoke("agy_account_open_login_terminal");
 }
 
-/** WorkBuddy 桌面端这边的登录情况：在不在运行、有没有登录、认不认得出、收录过没有。 */
+/** 「添加账号」桌面端登录等待中打开 Antigravity 桌面端（不重置这次登录）。 */
+export async function agyAccountOpenDesktop(): Promise<void> {
+  return invoke("agy_account_open_desktop");
+}
+
+/** Antigravity ACP 登录：把用户粘贴的授权码或回调地址交给正在等待的 `agy acp --login`。 */
+export async function agyAccountSubmitPaste(
+  flowId: string,
+  value: string,
+): Promise<void> {
+  return invoke("agy_account_submit_paste", { flowId, value });
+}
+
+/** 收录 Antigravity 当前登录的账号（已收录的就更新副本）。 */
+export async function agyAccountImportCurrent(): Promise<ManagedAuthAccount> {
+  return invoke<ManagedAuthAccount>("agy_account_import_current");
+}
+
+/** WorkBuddy / WorkBuddy AI 当前选中版本桌面端这边的登录情况：在不在运行、有没有登录、认不认得出、收录过没有。 */
 export interface WorkBuddyLiveState {
+  edition?: WorkBuddyEdition;
+  installed?: boolean;
   running: boolean;
   signedIn: boolean;
   recognized: boolean;
   imported: boolean;
+  /** 当前登录还没收录时给出它的显示名；状态读取不自动收录，界面凭它提示用户点「收录」 */
+  uncollectedLogin?: string | null;
   /** 最近一次「重新登录」的结果（后端会留一会儿，按 id 只提示一次） */
   reauth?: WorkBuddyReauthOutcome | null;
 }
@@ -194,6 +186,7 @@ export interface WorkBuddyLiveState {
 export interface WorkBuddyReauthOutcome {
   /** 这次结果的标识（完成时刻，毫秒） */
   id: number;
+  edition?: WorkBuddyEdition;
   targetId: string;
   targetLogin: string;
   accountId: string;
@@ -214,29 +207,41 @@ export async function workbuddyAccountLiveState(): Promise<WorkBuddyLiveState> {
   return invoke<WorkBuddyLiveState>("workbuddy_account_live_state");
 }
 
-/** 收录 WorkBuddy 当前登录的账号（已收录的就更新副本）。 */
-export async function workbuddyAccountImportCurrent(): Promise<WorkBuddyImportResult> {
-  return invoke<WorkBuddyImportResult>("workbuddy_account_import_current");
+/** 收录 WorkBuddy / WorkBuddy AI 当前登录的账号（已收录的就更新副本）。 */
+export async function workbuddyAccountImportCurrent(
+  edition?: WorkBuddyEdition,
+): Promise<WorkBuddyImportResult> {
+  return invoke<WorkBuddyImportResult>("workbuddy_account_import_current", {
+    edition: edition ?? null,
+  });
 }
 
 /**
- * 先收录当前账号，再在本机写登出标记，让 WorkBuddy 下次打开停在登录页
- * （不调用服务端登出）。要求 WorkBuddy 已退出。
+ * 先收录当前账号，再在本机写登出标记，让客户端下次打开停在登录页
+ * （不调用服务端登出）。要求对应版本已退出。
  *
  * 传 `reauthAccountId` 是「重新登录」这个账号：之后登回它时替换它的旧快照，结果经
- * `workbuddyAccountLiveState` 的 `reauth` 告诉界面。WorkBuddy 运行中时照样报错，但目标已记下。
+ * `workbuddyAccountLiveState` 的 `reauth` 告诉界面。运行中时照样报错，但目标已记下。
  */
 export async function workbuddyAccountPrepareNewLogin(
   reauthAccountId?: string,
+  edition?: WorkBuddyEdition,
 ): Promise<ManagedAuthAccount | null> {
   return invoke<ManagedAuthAccount | null>(
     "workbuddy_account_prepare_new_login",
-    { reauthAccountId: reauthAccountId ?? null },
+    {
+      reauthAccountId: reauthAccountId ?? null,
+      edition: edition ?? null,
+    },
   );
 }
 
-export async function workbuddyAccountOpenApp(): Promise<void> {
-  return invoke("workbuddy_account_open_app");
+export async function workbuddyAccountOpenApp(
+  edition?: WorkBuddyEdition,
+): Promise<void> {
+  return invoke("workbuddy_account_open_app", {
+    edition: edition ?? null,
+  });
 }
 
 /** 一次经 WorkBuddy 查到的套餐与积分（缓存在 CC Switch 的账号表里）。 */

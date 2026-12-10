@@ -1,41 +1,32 @@
-//! Antigravity 桌面版（2.x 起是独立的桌面客户端，旧版 IDE 已改名「Antigravity IDE」）。
+//! 从 Antigravity 卡片打开桌面端（CC Switch 定制功能，上游没有）。
 //!
-//! 桌面版安装包里的 `resources/bin/language_server`（macOS 在 `Contents/Resources/bin/`）和 agy
-//! 是同一套代码，以 `--standalone` 启动、自己登录，登录写在和 agy 同一条钥匙串条目里（service
-//! `gemini`、account `antigravity`，见 [`super::keychain`]）。所以授权中心切 agy 的号，桌面版下次
-//! 启动也是这个号；只是开着的桌面版还用原来的号，续期时还可能把原来的号写回钥匙串，这和开着的
-//! agy 一样。
+//! 上游把 Antigravity 做成了切换式应用：启用哪张卡，就把它的网关写进
+//! `~/.gemini/config/config.json`（官方卡清掉网关块，回到 Google 登录），CLI 和桌面端都读这个
+//! 文件，桌面端只在启动时读。所以「用这张卡打开桌面端」就是：这张卡不在用时先按上游的切换
+//! 启用它（官方卡绑了号还会换登录），再打开桌面端；它已经在用就只是打开或切到前台。桌面端只能
+//! 开一个，开着时要换卡或换号就请用户先退出，免得开着的桌面端还用原来的配置和账号。
 //!
-//! 这里只做三件事：找到装在哪、看在不在跑、打开它。不替用户退出桌面版（里面可能有正在跑的
-//! 任务；macOS 上用 AppleScript 退出还要用户授权「自动化」），需要切号时由调用方要求用户先退出。
+//! 安装位置先用上游的检测（`agy_config::desktop_launch_target`：macOS 的 `.app`、Windows 的
+//! 卸载注册表和默认位置、Linux 的几个固定路径）。Linux 官方只发 tar.gz，用户解压到哪都有可能，
+//! 上游找不到时再按 [`linux_app_path`] 找：`.desktop` 启动项、PATH、常见的解压位置、AppImage。
+//! Ubuntu 24.04 起普通程序不能用 user namespace，这时 `chrome-sandbox` 不是 root 的 4755 就
+//! 一启动就中止，见 [`misconfigured_sandbox`]。Flatpak 版 CC Switch 看不到 `/opt`，也启动不了
+//! 沙盒外的程序，不支持。
 //!
-//! 第三方 Key 卡也能打开桌面版：用语言服务自带的「LLM 网关」环境变量启动，不经 Google 登录，
-//! 模型和对话都走卡上的地址（见 [`gateway_env`]）。
-//!
-//! 安装位置（2.36 的官方安装包；Windows 按用户安装、Linux 的 tar.gz 都实测过）：
-//! - macOS：`/Applications` 或 `~/Applications` 下的 `Antigravity.app`。
-//! - Windows：NSIS 安装包，按用户装在 `%LOCALAPPDATA%\Programs\Antigravity`，按机器装在
-//!   `%ProgramFiles%\Antigravity`，主程序 `Antigravity.exe`。
-//! - Linux：官方只发 tar.gz，解出来是 `Antigravity-x64/`（ARM 是 `Antigravity-arm64/`），主程序
-//!   `antigravity`，没有安装程序：用户自己解压到某处，多半再建个 `.desktop` 启动项或链到 PATH 上，
-//!   找法见 [`linux_app_path`]。Ubuntu 24.04 起普通程序不能用 user namespace，这时
-//!   `chrome-sandbox` 不是 root 的 4755 就一启动就中止，见 [`misconfigured_sandbox`]。官方不发
-//!   AppImage，有人自己打包的也认。Flatpak 版 CC Switch 看不到 `/opt`，也启动不了沙盒外的程序，
-//!   不支持。
+//! 上游没有「桌面端在不在跑」的检测，[`running`] 是这里自己的。
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 
+use crate::app_config::AppType;
 use crate::error::AppError;
+use crate::services::agy_account::AgyAccountManager;
+use crate::services::provider::agy_direct;
+use crate::store::AppState;
 
 /// 桌面版的 bundle id。
 #[cfg(target_os = "macos")]
 const MAC_BUNDLE_ID: &str = "com.google.antigravity";
-
-#[cfg(target_os = "macos")]
-const MAC_BUNDLE: &str = "Antigravity.app";
 
 /// 安装包 `resources/bin/` 下的语言服务。旧版 IDE 的语言服务在扩展目录里，没有这个文件。
 const LANGUAGE_SERVER: &str = if cfg!(windows) {
@@ -44,33 +35,30 @@ const LANGUAGE_SERVER: &str = if cfg!(windows) {
     "language_server"
 };
 
-/// 一个可能的安装位置：`resources` 下有语言服务、`launch` 也在，才算装了。
+/// 一个可能的安装位置：`resources` 下有语言服务、`launch` 也在，才算装了。只在 Linux 上找
+/// 解压出来的桌面端时用。
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Candidate {
     resources: PathBuf,
-    /// 打开时运行的东西：macOS 是 `.app`，其他平台是主程序
+    /// 主程序
     launch: PathBuf,
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 impl Candidate {
     fn is_installed(&self) -> bool {
         has_language_server(&self.resources) && self.launch.exists()
     }
 }
 
+/// 安装包 `resources/bin/` 下有语言服务。旧版 IDE 的语言服务在扩展目录里，没有这个文件。
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn has_language_server(resources: &Path) -> bool {
     resources.join("bin").join(LANGUAGE_SERVER).is_file()
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn mac_bundle(bundle: PathBuf) -> Candidate {
-    Candidate {
-        resources: bundle.join("Contents").join("Resources"),
-        launch: bundle,
-    }
-}
-
-#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn install_dir(dir: PathBuf, exe: &str) -> Candidate {
     Candidate {
         resources: dir.join("resources"),
@@ -90,62 +78,23 @@ pub fn supported() -> bool {
     }
 }
 
-/// 打开桌面版时运行的路径（macOS 是 `.app`）。没装、或装的是不带语言服务的旧版 IDE 时为 `None`。
+/// 打开桌面端时运行的路径（macOS 是 `.app`）。没装、只找到用户数据目录（不知道装在哪）、
+/// 或装的是旧版 IDE 时为 `None`，卡片上就不出「打开桌面端」。
 pub fn app_path() -> Option<PathBuf> {
     if !supported() {
         return None;
     }
-    #[cfg(target_os = "linux")]
-    {
-        linux_app_path()
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        find_installed(&candidates())
-    }
+    crate::agy_config::desktop_launch_target().or_else(fallback_app_path)
 }
 
-#[cfg_attr(target_os = "linux", allow(dead_code))]
-fn find_installed(candidates: &[Candidate]) -> Option<PathBuf> {
-    candidates
-        .iter()
-        .find(|candidate| candidate.is_installed())
-        .map(|candidate| candidate.launch.clone())
+#[cfg(target_os = "linux")]
+fn fallback_app_path() -> Option<PathBuf> {
+    linux_app_path()
 }
 
-#[cfg(target_os = "macos")]
-fn candidates() -> Vec<Candidate> {
-    [
-        PathBuf::from("/Applications"),
-        crate::config::get_home_dir().join("Applications"),
-    ]
-    .into_iter()
-    .map(|dir| mac_bundle(dir.join(MAC_BUNDLE)))
-    .collect()
-}
-
-#[cfg(windows)]
-fn candidates() -> Vec<Candidate> {
-    let mut dirs = Vec::new();
-    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        dirs.push(PathBuf::from(local).join("Programs").join("Antigravity"));
-    }
-    for var in ["ProgramW6432", "ProgramFiles"] {
-        if let Some(program_files) = std::env::var_os(var) {
-            let dir = PathBuf::from(program_files).join("Antigravity");
-            if !dirs.contains(&dir) {
-                dirs.push(dir);
-            }
-        }
-    }
-    dirs.into_iter()
-        .map(|dir| install_dir(dir, "Antigravity.exe"))
-        .collect()
-}
-
-#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
-fn candidates() -> Vec<Candidate> {
-    Vec::new()
+#[cfg(not(target_os = "linux"))]
+fn fallback_app_path() -> Option<PathBuf> {
+    None
 }
 
 /// Linux 上按这个顺序找，取第一个找到的：
@@ -462,10 +411,7 @@ pub fn running() -> bool {
             .stdin(std::process::Stdio::null())
             .output()
             .is_ok_and(|output| !String::from_utf8_lossy(&output.stdout).trim().is_empty());
-        by_bundle
-            || super::ps_lines()
-                .iter()
-                .any(|line| is_mac_desktop_process(line))
+        by_bundle || ps_lines().iter().any(|line| is_mac_desktop_process(line))
     }
     #[cfg(windows)]
     {
@@ -540,19 +486,124 @@ fn is_desktop_exe(exe: &Path) -> bool {
         .any(|dir| has_language_server(&dir.join("resources")))
 }
 
-// ---------- 用第三方 Key 打开：LLM 网关 ----------
-//
-// 桌面版的语言服务支持企业用的「LLM 网关」，全靠环境变量配置（它把这些变量当作管理员设置
-// 读）。设了 `AGY_LLM_GATEWAY_URL` 就不再要 Google 登录：模型列表取自网关的
-// `GET /v1beta/models`，对话发到 `POST /v1beta/models/<模型>:streamGenerateContent?alt=sse`，
-// 和 Gemini API 一样。`AGY_LLM_GATEWAY_API_KEY` 以 `Authorization: Bearer` 发出，
-// `AGY_LLM_GATEWAY_HEADERS` 是 JSON 对象，原样加到每个请求上。协议只认 `genai` 和 `openai`。
-// 以上都是 2.35.2 实测（本地假 Gemini 服务 + AIStudio2API）。
-//
-// 桌面版只能开一个，模式在启动时定下：开着时再启动只会唤起已开的窗口，带的环境变量不生效。
+#[cfg(target_os = "macos")]
+fn ps_lines() -> Vec<String> {
+    let Ok(output) = std::process::Command::new("ps")
+        .args(["-axo", "comm="])
+        .stdin(std::process::Stdio::null())
+        .output()
+    else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
 
-/// 网关相关的全部变量。启动前先清掉，免得 CC Switch 进程环境里残留的值混进来。
-const GATEWAY_VARS: &[&str] = &[
+// ---------- 用一张卡打开 ----------
+
+/// 「打开桌面端」实际做了什么，界面据此提示。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DesktopOpen {
+    /// 这张卡本来就在用，直接打开（开着时切到前台）
+    Opened,
+    /// 先启用了这张卡（或换到它绑定的账号），再打开
+    Switched,
+}
+
+/// 要换什么才能用这张卡打开桌面端。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Change {
+    None,
+    /// 这张卡不在用：按上游的切换启用它
+    Card,
+    /// 这张官方卡在用，但共用的登录不是它绑定的号
+    Account,
+}
+
+/// 开着的桌面端只在启动时读配置，换卡、换号都要它先退出；什么都不用换时打开就是切到前台。
+fn plan(change: Change, desktop_running: bool) -> Result<Change, ()> {
+    if change != Change::None && desktop_running {
+        Err(())
+    } else {
+        Ok(change)
+    }
+}
+
+/// 用这张卡打开 Antigravity 桌面版（阻塞，放在阻塞线程里调）。
+pub(crate) fn open_for_provider(
+    state: &AppState,
+    accounts: &AgyAccountManager,
+    provider_id: &str,
+) -> Result<DesktopOpen, AppError> {
+    if !supported() {
+        return Err(unsupported_error());
+    }
+    let app_type = AppType::Agy;
+    let app = app_path().ok_or_else(not_installed_error)?;
+    let provider = state
+        .db
+        .get_provider_by_id(provider_id, &app_type)?
+        .ok_or_else(|| AppError::Message(format!("供应商 {provider_id} 不存在")))?;
+    let in_use = crate::mode::current::provider_for(
+        &state.db,
+        &app_type,
+        crate::mode::current::Purpose::InUse,
+    )?;
+    let change = if in_use.as_deref() != Some(provider_id) {
+        Change::Card
+    } else if tauri::async_runtime::block_on(needs_account_switch(accounts, &provider)) {
+        Change::Account
+    } else {
+        Change::None
+    };
+    let change = plan(change, change != Change::None && running())
+        .map_err(|_| quit_to_switch_error(&provider.name))?;
+    match change {
+        Change::Card => {
+            agy_direct::switch_with_login(state, accounts, provider_id)?;
+        }
+        Change::Account => {
+            tauri::async_runtime::block_on(agy_direct::switch_to_bound_account(
+                accounts, &provider,
+            ))?;
+        }
+        Change::None => {}
+    }
+    launch(&app)?;
+    Ok(if change == Change::None {
+        DesktopOpen::Opened
+    } else {
+        DesktopOpen::Switched
+    })
+}
+
+/// 在用的官方卡绑了授权中心里的号，而共用的登录现在不是它。绑的号不在这台电脑上时不算
+/// （交给用户去授权中心处理，这里照常打开）。
+async fn needs_account_switch(
+    accounts: &AgyAccountManager,
+    provider: &crate::provider::Provider,
+) -> bool {
+    let Some(account_id) = agy_direct::bound_account_id(provider)
+        .filter(|_| crate::services::agy_account::keychain::supported())
+    else {
+        return false;
+    };
+    let known = accounts
+        .list()
+        .await
+        .iter()
+        .any(|account| account.id == account_id);
+    known && accounts.current_account_id().await.as_deref() != Some(account_id.as_str())
+}
+
+/// 启动前清掉的变量：`AGY_LLM_GATEWAY_*` 会按字段盖过 `config.json` 里当前卡的网关，CC Switch
+/// 自己的环境里要是有（比如从 export 过的终端启动），桌面端就不跟着切换走了。
+const CLEARED_ENV: &[&str] = &[
+    "GEMINI_API_KEY",
+    "GOOGLE_GEMINI_BASE_URL",
     "AGY_LLM_GATEWAY_URL",
     "AGY_LLM_GATEWAY_API_KEY",
     "AGY_LLM_GATEWAY_HEADERS",
@@ -567,98 +618,8 @@ const GATEWAY_VARS: &[&str] = &[
     "AGY_LLM_GATEWAY_CLIENT_KEY",
 ];
 
-/// 卡上没填地址时用的 Gemini 官方 API。
-pub const GEMINI_API_URL: &str = "https://generativelanguage.googleapis.com";
-
-/// 用一张 Key 卡打开桌面版要给的环境变量。地址和 agy 的 `GOOGLE_GEMINI_BASE_URL` 同义（都会
-/// 接上 `/v1beta/...`）。Key 总是放进 `x-goog-api-key`；第三方地址再以 Bearer 发一份，中转站
-/// 两种认法都有。Google 自己的地址只给 `x-goog-api-key`：它会把 Bearer 当成 OAuth 令牌。
-/// 不设模型：模型列表由网关提供（只给一份固定列表时，桌面版还要的内部模型找不到，对话会失败）。
-pub fn gateway_env(api_key: &str, base_url: Option<&str>) -> Vec<(&'static str, String)> {
-    let url = gateway_url(base_url);
-    let headers = serde_json::json!({ "x-goog-api-key": api_key }).to_string();
-    let mut env = vec![
-        ("AGY_LLM_GATEWAY_WIRE_PROTOCOL", "genai".to_string()),
-        ("AGY_LLM_GATEWAY_HEADERS", headers),
-    ];
-    if !is_google_endpoint(&url) {
-        env.push(("AGY_LLM_GATEWAY_API_KEY", api_key.to_string()));
-    }
-    env.insert(0, ("AGY_LLM_GATEWAY_URL", url));
-    env
-}
-
-/// 网关地址。卡上的地址没写 `http://` / `https://`（比如 `192.168.50.1:8317`）时语言服务不认这个
-/// 网关，一个请求都不发、退回 Google 登录（2.36.0 实测），所以补上：本机、局域网、Tailscale 这类
-/// 内网地址补 `http://`（内网中转很少配证书），其他补 `https://`，免得 Key 明文发到公网。
-fn gateway_url(base_url: Option<&str>) -> String {
-    let url = base_url
-        .map(|url| url.trim().trim_end_matches('/'))
-        .filter(|url| !url.is_empty())
-        .unwrap_or(GEMINI_API_URL);
-    if url.contains("://") {
-        return url.to_string();
-    }
-    let scheme = if is_private_host(&crate::codex_config::codex_url_host(url)) {
-        "http"
-    } else {
-        "https"
-    };
-    format!("{scheme}://{url}")
-}
-
-/// 本机或内网的主机：回环、私有、链路本地、CGNAT（Tailscale 用的 100.64.0.0/10）、IPv6 ULA 地址，
-/// `localhost`、不带点的主机名，以及 `.local` / `.lan` / `.internal` / `.home.arpa` 结尾的名字。
-fn is_private_host(host: &str) -> bool {
-    use std::net::IpAddr;
-    if let Ok(ip) = host.parse::<IpAddr>() {
-        return match ip {
-            IpAddr::V4(v4) => {
-                let [first, second, ..] = v4.octets();
-                v4.is_loopback()
-                    || v4.is_private()
-                    || v4.is_link_local()
-                    || (first == 100 && second & 0xc0 == 64)
-            }
-            IpAddr::V6(v6) => {
-                v6.is_loopback() || v6.is_unique_local() || v6.is_unicast_link_local()
-            }
-        };
-    }
-    !host.contains('.')
-        || [".localhost", ".local", ".lan", ".internal", ".home.arpa"]
-            .iter()
-            .any(|suffix| host.ends_with(suffix))
-}
-
-fn is_google_endpoint(url: &str) -> bool {
-    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
-    rest.split(['/', ':', '?'])
-        .next()
-        .is_some_and(|host| host.eq_ignore_ascii_case("generativelanguage.googleapis.com"))
-}
-
-/// CC Switch 用 Key 启动的那个桌面版：哪张卡、进程退出了没有。
-struct GatewayLaunch {
-    provider_id: String,
-    exited: Arc<AtomicBool>,
-}
-
-static GATEWAY_LAUNCH: Mutex<Option<GatewayLaunch>> = Mutex::new(None);
-
-/// CC Switch 用 Key 启动、现在还开着的桌面版属于哪张卡。用户自己从桌面、开始菜单打开的不算
-/// （那是官方登录）；CC Switch 重启后也不知道。
-pub fn gateway_provider() -> Option<String> {
-    let guard = GATEWAY_LAUNCH
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    guard
-        .as_ref()
-        .filter(|launch| !launch.exited.load(Ordering::SeqCst))
-        .map(|launch| launch.provider_id.clone())
-}
-
-/// 用官方登录打开桌面版；已经开着时只是切到前台（再启动会唤起已开的窗口）。
+/// 打开桌面端；已经开着时只是切到前台（它只能开一个）。macOS 交给 `open`（LaunchServices
+/// 不把 CC Switch 的环境变量交给它），其他平台直接起主程序。
 pub fn launch(app: &Path) -> Result<(), AppError> {
     #[cfg(target_os = "macos")]
     {
@@ -678,80 +639,48 @@ pub fn launch(app: &Path) -> Result<(), AppError> {
     }
     #[cfg(not(target_os = "macos"))]
     {
-        spawn(app, &[]).map(|_| ())
+        spawn(app)
     }
 }
 
-/// 用这张 Key 卡的网关变量启动桌面版，并记下是哪张卡。调用前要确认桌面版没在跑。
-pub fn launch_gateway(
-    app: &Path,
-    provider_id: &str,
-    env: &[(&'static str, String)],
-) -> Result<(), AppError> {
-    let exited = spawn(&executable(app), env)?;
-    *GATEWAY_LAUNCH
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(GatewayLaunch {
-        provider_id: provider_id.to_string(),
-        exited,
-    });
-    Ok(())
-}
-
-/// 直接运行的主程序：macOS 要绕过 `open`（`open` 不把环境变量交给程序），其他平台就是它本身。
-fn executable(app: &Path) -> PathBuf {
-    #[cfg(target_os = "macos")]
-    {
-        app.join("Contents").join("MacOS").join("Antigravity")
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        app.to_path_buf()
-    }
-}
-
-/// 不经 CC Switch 的终端，直接起桌面版的主程序，只给它 `env` 这些变量（先清掉 Key 和网关变量，
-/// 和「添加账号」打开的 agy 一样，免得 CC Switch 环境里残留的值改了登录方式）。返回的标记在
-/// 进程退出后变成 `true`。
-fn spawn(exe: &Path, env: &[(&'static str, String)]) -> Result<Arc<AtomicBool>, AppError> {
+/// 不经终端直接起桌面端的主程序，先清掉 [`CLEARED_ENV`]。
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn spawn(exe: &Path) -> Result<(), AppError> {
     let mut command = Command::new(exe);
     command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    for var in ["GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL"]
-        .iter()
-        .chain(GATEWAY_VARS)
-    {
+    for var in CLEARED_ENV {
         command.env_remove(var);
     }
-    command.envs(env.iter().map(|(key, value)| (*key, value)));
     if let Some(dir) = exe.parent() {
         command.current_dir(dir);
     }
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
-        // 不和 CC Switch 同一个进程组：发给 CC Switch 的信号不会带走桌面版
+        // 不和 CC Switch 同一个进程组：发给 CC Switch 的信号不会带走桌面端
         command.process_group(0);
     }
     let mut child = command.spawn().map_err(|error| AppError::io(exe, error))?;
     #[cfg(target_os = "linux")]
-    if let Some(sandbox) = misconfigured_sandbox(exe) {
-        // 沙盒不对时 Chromium 一启动就中止，用户点了什么也看不到；等一小会儿，马上退出了就说原因。
-        // 有 AppArmor 规则放行时它能正常起来，所以不提前拦。
-        if exits_with_failure_within(&mut child, std::time::Duration::from_secs(2)) {
-            return Err(sandbox_error(&sandbox));
+    {
+        // 上游找到的常是 /usr/bin 下的软链接，沙盒程序在真正的安装目录里
+        let real = std::fs::canonicalize(exe).unwrap_or_else(|_| exe.to_path_buf());
+        if let Some(sandbox) = misconfigured_sandbox(&real) {
+            // 沙盒不对时 Chromium 一启动就中止，用户点了什么也看不到；等一小会儿，马上退出了就说
+            // 原因。有 AppArmor 规则放行时它能正常起来，所以不提前拦。
+            if exits_with_failure_within(&mut child, std::time::Duration::from_secs(2)) {
+                return Err(sandbox_error(&sandbox));
+            }
         }
     }
-    let exited = Arc::new(AtomicBool::new(false));
-    let flag = Arc::clone(&exited);
-    // 收掉退出的子进程（免得留下僵尸进程），顺便记下它退出了
+    // 收掉退出的子进程，免得留下僵尸进程
     std::thread::spawn(move || {
         let _ = child.wait();
-        flag.store(true, Ordering::SeqCst);
     });
-    Ok(exited)
+    Ok(())
 }
 
 /// 主程序旁边的 `chrome-sandbox` 没配好、而这台电脑又不让普通程序用 user namespace 时，返回它的
@@ -842,58 +771,26 @@ pub fn not_installed_error() -> AppError {
     AppError::localized("agy.desktop.not_installed", zh, en)
 }
 
-pub fn running_error() -> AppError {
-    let (zh, en) = if cfg!(target_os = "macos") {
+/// 桌面端开着，又要换卡或换号。
+pub fn quit_to_switch_error(provider_name: &str) -> AppError {
+    let (zh_hint, en_hint) = if cfg!(target_os = "macos") {
         (
-            "Antigravity 桌面版正在运行：开着的桌面版还用原来的账号，还可能把原来的账号写回去。请先退出它（⌘Q），再打开。",
-            "The Antigravity desktop app is running. It keeps using the previous account and may write it back, so quit it first (⌘Q), then open it again.",
+            "请先退出它（⌘Q），再点一次",
+            "quit it first (⌘Q), then click again",
         )
     } else {
         (
-            "Antigravity 桌面版正在运行：开着的桌面版还用原来的账号，还可能把原来的账号写回去。请先完全退出它，再打开。",
-            "The Antigravity desktop app is running. It keeps using the previous account and may write it back, so quit it completely first, then open it again.",
+            "请先完全退出它，再点一次",
+            "quit it completely first, then click again",
         )
     };
-    AppError::localized("agy.desktop.running", zh, en)
-}
-
-/// 「请先退出它」：macOS 带上 ⌘Q。
-fn quit_hint() -> (&'static str, &'static str) {
-    if cfg!(target_os = "macos") {
-        (
-            "请先退出它（⌘Q），再打开",
-            "quit it first (⌘Q), then open it again",
-        )
-    } else {
-        (
-            "请先完全退出它，再打开",
-            "quit it completely first, then open it again",
-        )
-    }
-}
-
-/// Key 卡要打开桌面版，但桌面版已经开着（官方登录、别的卡，或 CC Switch 不知道是怎么开的）。
-pub fn quit_to_use_key_error(provider_name: &str) -> AppError {
-    let (zh_hint, en_hint) = quit_hint();
     AppError::localized(
-        "agy.desktop.quit_to_use_key",
+        "agy.desktop.quit_to_switch",
         format!(
-            "Antigravity 桌面版正在运行：它只能开一个，开着时不会改用「{provider_name}」的 Key 和地址。{zh_hint}。"
+            "Antigravity 桌面版正在运行：它只在启动时读取供应商和账号，开着时改用「{provider_name}」不会生效，开着的桌面端还可能把原来的登录写回去。{zh_hint}。"
         ),
         format!(
-            "The Antigravity desktop app is already running, and a running instance won't switch to the key and endpoint of \"{provider_name}\". Only one instance can run, so {en_hint}."
-        ),
-    )
-}
-
-/// 官方卡要打开桌面版，但桌面版正用某张 Key 卡的地址开着。
-pub fn quit_to_use_login_error() -> AppError {
-    let (zh_hint, en_hint) = quit_hint();
-    AppError::localized(
-        "agy.desktop.quit_to_use_login",
-        format!("Antigravity 桌面版正用另一张卡的 Key 和地址运行，要改用官方登录，{zh_hint}。"),
-        format!(
-            "The Antigravity desktop app is running with another card's key and endpoint. To use the official sign-in, {en_hint}."
+            "The Antigravity desktop app is running. It reads the provider and account only at startup, so switching to \"{provider_name}\" won't apply while it's open, and it may write the previous sign-in back. To use this card, {en_hint}."
         ),
     )
 }
@@ -902,103 +799,15 @@ pub fn quit_to_use_login_error() -> AppError {
 mod tests {
     use super::*;
 
-    fn env_map(env: &[(&'static str, String)]) -> std::collections::HashMap<&'static str, String> {
-        env.iter().cloned().collect()
-    }
-
     #[test]
-    fn gateway_env_for_a_relay_sends_the_key_both_ways() {
-        let env = env_map(&gateway_env("sk-test", Some(" http://127.0.0.1:2048/ ")));
-        assert_eq!(env["AGY_LLM_GATEWAY_URL"], "http://127.0.0.1:2048");
-        assert_eq!(env["AGY_LLM_GATEWAY_WIRE_PROTOCOL"], "genai");
-        assert_eq!(env["AGY_LLM_GATEWAY_API_KEY"], "sk-test");
-        let headers: serde_json::Value =
-            serde_json::from_str(&env["AGY_LLM_GATEWAY_HEADERS"]).unwrap();
-        assert_eq!(headers, serde_json::json!({ "x-goog-api-key": "sk-test" }));
-        assert!(!env.contains_key("AGY_LLM_GATEWAY_MODELS"));
-    }
-
-    #[test]
-    fn gateway_env_for_google_uses_only_the_api_key_header() {
-        for base in [
-            None,
-            Some(""),
-            Some("https://generativelanguage.googleapis.com"),
-            Some("https://GenerativeLanguage.googleapis.com:443/"),
-        ] {
-            let env = env_map(&gateway_env("AIza-test", base));
-            assert!(
-                env["AGY_LLM_GATEWAY_URL"].starts_with("https://"),
-                "{base:?}"
-            );
-            assert!(!env.contains_key("AGY_LLM_GATEWAY_API_KEY"), "{base:?}");
-            assert!(env["AGY_LLM_GATEWAY_HEADERS"].contains("AIza-test"));
+    fn changes_wait_until_the_desktop_app_is_closed() {
+        for change in [Change::Card, Change::Account] {
+            assert_eq!(plan(change, false), Ok(change));
+            assert_eq!(plan(change, true), Err(()));
         }
-        assert_eq!(
-            env_map(&gateway_env("k", None))["AGY_LLM_GATEWAY_URL"],
-            GEMINI_API_URL
-        );
-        // 主机名只是长得像也不算
-        assert!(!is_google_endpoint(
-            "https://generativelanguage.googleapis.com.example.org"
-        ));
-    }
-
-    #[test]
-    fn gateway_url_adds_a_scheme_when_the_card_has_none() {
-        // 内网地址补 http://
-        for (base, expected) in [
-            ("192.168.50.1:8317", "http://192.168.50.1:8317"),
-            (" 127.0.0.1:2048/ ", "http://127.0.0.1:2048"),
-            ("localhost:8080/gemini", "http://localhost:8080/gemini"),
-            ("nas:8317", "http://nas:8317"),
-            ("relay.lan:8317", "http://relay.lan:8317"),
-            ("100.101.102.103:8317", "http://100.101.102.103:8317"),
-            ("[fd00::1]:8080", "http://[fd00::1]:8080"),
-            ("10.0.0.5", "http://10.0.0.5"),
-        ] {
-            assert_eq!(gateway_url(Some(base)), expected, "{base}");
-        }
-        // 公网地址补 https://，免得 Key 明文出去
-        for (base, expected) in [
-            ("relay.example.com/v1", "https://relay.example.com/v1"),
-            ("8.8.8.8:443", "https://8.8.8.8:443"),
-            ("100.128.0.1", "https://100.128.0.1"),
-            (
-                "generativelanguage.googleapis.com",
-                "https://generativelanguage.googleapis.com",
-            ),
-        ] {
-            assert_eq!(gateway_url(Some(base)), expected, "{base}");
-        }
-        // 写了协议头的原样用，空的用 Gemini API
-        assert_eq!(
-            gateway_url(Some("http://example.com")),
-            "http://example.com"
-        );
-        assert_eq!(gateway_url(Some("HTTPS://x.test/")), "HTTPS://x.test");
-        assert_eq!(gateway_url(None), GEMINI_API_URL);
-        assert_eq!(gateway_url(Some("  ")), GEMINI_API_URL);
-
-        // 没写协议头的 Google 地址也只给 x-goog-api-key
-        let env = env_map(&gateway_env("k", Some("generativelanguage.googleapis.com")));
-        assert!(!env.contains_key("AGY_LLM_GATEWAY_API_KEY"));
-        let env = env_map(&gateway_env("k", Some("192.168.50.1:8317")));
-        assert_eq!(env["AGY_LLM_GATEWAY_URL"], "http://192.168.50.1:8317");
-        assert_eq!(env["AGY_LLM_GATEWAY_API_KEY"], "k");
-    }
-
-    #[test]
-    fn gateway_launch_is_remembered_until_the_process_exits() {
-        let exited = Arc::new(AtomicBool::new(false));
-        *GATEWAY_LAUNCH.lock().unwrap() = Some(GatewayLaunch {
-            provider_id: "relay".into(),
-            exited: Arc::clone(&exited),
-        });
-        assert_eq!(gateway_provider().as_deref(), Some("relay"));
-        exited.store(true, Ordering::SeqCst);
-        assert_eq!(gateway_provider(), None);
-        *GATEWAY_LAUNCH.lock().unwrap() = None;
+        // 什么都不用换：开着时打开就是切到前台
+        assert_eq!(plan(Change::None, true), Ok(Change::None));
+        assert_eq!(plan(Change::None, false), Ok(Change::None));
     }
 
     /// 在 `root` 下建一个安装目录：`resources/bin/` 里放不放语言服务，`launch` 那个文件建不建。
@@ -1011,43 +820,6 @@ mod tests {
         }
         std::fs::write(&candidate.launch, b"").unwrap();
         candidate
-    }
-
-    #[test]
-    fn finds_the_first_install_with_the_agy_language_server() {
-        let temp = tempfile::tempdir().unwrap();
-        let old_ide = install(&temp.path().join("old-ide"), false);
-        let desktop = install(&temp.path().join("desktop"), true);
-        let missing = install_dir(temp.path().join("missing"), "antigravity");
-
-        assert_eq!(
-            find_installed(&[missing.clone(), old_ide.clone(), desktop.clone()]),
-            Some(desktop.launch)
-        );
-        assert_eq!(find_installed(&[old_ide, missing]), None);
-    }
-
-    #[test]
-    fn requires_the_program_next_to_the_language_server() {
-        let temp = tempfile::tempdir().unwrap();
-        let desktop = install(temp.path(), true);
-        std::fs::remove_file(&desktop.launch).unwrap();
-        assert_eq!(find_installed(&[desktop]), None);
-    }
-
-    #[test]
-    fn mac_bundles_keep_the_language_server_under_contents_resources() {
-        let temp = tempfile::tempdir().unwrap();
-        let bundle = temp.path().join("Antigravity.app");
-        let candidate = mac_bundle(bundle.clone());
-        assert_eq!(
-            candidate.resources,
-            bundle.join("Contents").join("Resources")
-        );
-        std::fs::create_dir_all(candidate.resources.join("bin")).unwrap();
-        assert_eq!(find_installed(std::slice::from_ref(&candidate)), None);
-        std::fs::write(candidate.resources.join("bin").join(LANGUAGE_SERVER), b"").unwrap();
-        assert_eq!(find_installed(&[candidate]), Some(bundle));
     }
 
     #[test]

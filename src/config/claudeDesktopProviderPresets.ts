@@ -312,11 +312,14 @@ export const claudeDesktopProviderPresets: ClaudeDesktopProviderPreset[] = [
     websiteUrl: "https://www.aicodemirror.ai",
     apiKeyUrl: "https://www.aicodemirror.ai/register?invitecode=9915W3",
     category: "third_party",
-    baseUrl: "https://api.aicodemirror.ai/api/claudecode",
+    baseUrl: "https://api.aicodemirror.ai",
     mode: "direct",
     apiFormat: "anthropic",
     modelRoutes: passthroughRoutes(true),
-    endpointCandidates: ["https://api.aicodemirror.ai/api/claudecode"],
+    endpointCandidates: [
+      "https://api.aicodemirror.ai",
+      "https://api.claudecode.net.cn",
+    ],
     isPartner: true,
     partnerPromotionKey: "aicodemirror",
     icon: "aicodemirror",
@@ -473,35 +476,6 @@ export const claudeDesktopProviderPresets: ClaudeDesktopProviderPreset[] = [
     icon: "buytoken",
   },
   {
-    name: "V-API",
-    websiteUrl: "https://gpt.ge",
-    apiKeyUrl: "https://gpt.ge/signup?aff=URNP",
-    category: "aggregator",
-    baseUrl: "https://api.gpt.ge",
-    mode: "direct",
-    apiFormat: "anthropic",
-    // 网关没有不带日期的 claude-haiku-4-5（gpt.ge/models，2026-10-23），透传会让
-    // Haiku 档失败，按 5.5 系列映射
-    modelRoutes: mappedRoutes(
-      "claude-sonnet-5-5",
-      "claude-opus-5-5",
-      "claude-haiku-5-5",
-      true,
-    ),
-    // 备用线路取自 gpt.ge/api/status 的 api_list（2026-10-23）
-    endpointCandidates: [
-      "https://api.gpt.ge",
-      "https://api.vveai.com",
-      "https://run.v3.cm",
-      "https://api1.v3.cm",
-      "https://api2.v3.cm",
-      "https://us.gpt.ge",
-    ],
-    isPartner: true,
-    partnerPromotionKey: "vapi",
-    icon: "vapi",
-  },
-  {
     name: "TokenFactory",
     nameKey: "providerForm.presets.tokenfactory",
     websiteUrl: "https://tokenfactory.cn",
@@ -556,8 +530,7 @@ export const claudeDesktopProviderPresets: ClaudeDesktopProviderPreset[] = [
     name: "SudoCode.chat",
     family: "sudocode",
     websiteUrl: "https://sudocode.chat",
-    apiKeyUrl:
-      "https://sudocode.chat/sign-up?aff=CC-SWITCH&utm_source=cc-switch&utm_medium=sponsor&utm_campaign=ccswitch",
+    apiKeyUrl: "https://links.sudocode.chat/cc-switch-app",
     category: "third_party",
     baseUrl: "https://api.sudocode.chat",
     mode: "direct",
@@ -687,10 +660,10 @@ export const claudeDesktopProviderPresets: ClaudeDesktopProviderPreset[] = [
   },
   {
     name: "88API",
-    websiteUrl: "https://88api.ai",
-    apiKeyUrl: "https://88api.ai/sign-up?aff=HSGY",
+    websiteUrl: "https://88api.net",
+    apiKeyUrl: "https://88api.net/sign-up?aff=HSGY",
     category: "aggregator",
-    baseUrl: "https://api.88api.ai",
+    baseUrl: "https://api.88api.net",
     mode: "direct",
     apiFormat: "anthropic",
     modelRoutes: mappedRoutes(
@@ -699,7 +672,7 @@ export const claudeDesktopProviderPresets: ClaudeDesktopProviderPreset[] = [
       "claude-haiku-5-5",
       true,
     ),
-    endpointCandidates: ["https://api.88api.ai", "https://88api.ai"],
+    endpointCandidates: ["https://api.88api.net", "https://88api.net"],
     isPartner: true,
     partnerPromotionKey: "88api",
     icon: "88api",
@@ -1173,9 +1146,23 @@ export const claudeDesktopProviderPresets: ClaudeDesktopProviderPreset[] = [
     icon: "alltokens-si",
   },
   {
+    name: "APIONE",
+    websiteUrl: "https://apione.ai",
+    apiKeyUrl: "https://apione.ai/zh?source=ccswitch",
+    category: "aggregator",
+    // 文档地址不带 /v1；模型广场用官方 Claude 模型名（apione.ai/zh/models，2026-11-28），透传
+    baseUrl: "https://api.apione.ai",
+    mode: "direct",
+    apiFormat: "anthropic",
+    modelRoutes: passthroughRoutes(true),
+    isPartner: true,
+    partnerPromotionKey: "apione",
+    icon: "apione",
+  },
+  {
     name: "FastAIToken",
     websiteUrl: "https://www.fastaitoken.com",
-    apiKeyUrl: "https://www.fastaitoken.com",
+    apiKeyUrl: "https://www.fastaitoken.com/register?promo=CC-SWITCH&utm=ccs",
     category: "aggregator",
     // 需 Claude 分组的 Key，按官方模型名透传（docs.fastaitoken.com/docs/cc-switch）
     baseUrl: "https://www.fastaitoken.com",
@@ -1793,12 +1780,12 @@ export const claudeDesktopProviderPresets: ClaudeDesktopProviderPreset[] = [
     iconColor: "#29E154",
   },
   {
-    name: "TeleAI",
+    name: "XingChenAGI",
     websiteUrl: "https://www.teleai.com.cn",
     apiKeyUrl:
       "https://console.teleai.com.cn/model-service-web/system-management/api-key",
     category: "cn_official",
-    icon: "teleai",
+    icon: "xingchenagi",
     baseUrl: "https://api-maas.teleai.com.cn",
     mode: "proxy",
     apiFormat: "anthropic",
@@ -1819,21 +1806,12 @@ export const claudeDesktopProviderPresets: ClaudeDesktopProviderPreset[] = [
     baseUrl: "https://api.minimax.cn/anthropic",
     mode: "proxy",
     apiFormat: "anthropic",
-    modelRoutes: [
-      ...brandedRoutes(
-        "MiniMax-M3.1-Flash",
-        "MiniMax-M3.1-Flash",
-        "MiniMax-M3.1-Flash",
-        true,
-      ),
-      // extra route (fable slot) so M3 stays selectable; defaults stay on M3.1
-      {
-        routeId: CLAUDE_DESKTOP_ROLE_ROUTE_IDS.fable,
-        upstreamModel: "MiniMax-M3",
-        labelOverride: "MiniMax-M3",
-        supports1m: true,
-      },
-    ],
+    modelRoutes: brandedRoutes(
+      "MiniMax-M4",
+      "MiniMax-M4",
+      "MiniMax-M3.1-Flash",
+      true,
+    ),
     theme: {
       backgroundColor: "#f64551",
       textColor: "#FFFFFF",
@@ -1851,21 +1829,12 @@ export const claudeDesktopProviderPresets: ClaudeDesktopProviderPreset[] = [
     baseUrl: "https://api.minimax.io/anthropic",
     mode: "proxy",
     apiFormat: "anthropic",
-    modelRoutes: [
-      ...brandedRoutes(
-        "MiniMax-M3.1-Flash",
-        "MiniMax-M3.1-Flash",
-        "MiniMax-M3.1-Flash",
-        true,
-      ),
-      // extra route (fable slot) so M3 stays selectable; defaults stay on M3.1
-      {
-        routeId: CLAUDE_DESKTOP_ROLE_ROUTE_IDS.fable,
-        upstreamModel: "MiniMax-M3",
-        labelOverride: "MiniMax-M3",
-        supports1m: true,
-      },
-    ],
+    modelRoutes: brandedRoutes(
+      "MiniMax-M4",
+      "MiniMax-M4",
+      "MiniMax-M3.1-Flash",
+      true,
+    ),
     theme: {
       backgroundColor: "#f64551",
       textColor: "#FFFFFF",
